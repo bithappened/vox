@@ -142,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.addItem(modelItem)
 
     let animationMenu = NSMenu()
+    animationMenu.addItem(makeSectionHeader("Style"))
     for style in RecordingAnimationStyle.allCases {
       let item = NSMenuItem(
         title: style.displayName,
@@ -153,6 +154,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       item.image = imageForAnimationStyle(style)
       if style == SettingsManager.shared.getAnimationStyle() { item.state = .on }
       animationMenu.addItem(item)
+    }
+    // Size only affects the Rover character, so it lives here as a nested
+    // section that appears only while Rover Buddy is the active style.
+    if SettingsManager.shared.getAnimationStyle() == .tinyRobot {
+      animationMenu.addItem(makeSectionHeader("Rover Size"))
+      for size in IndicatorSize.allCases {
+        let item = NSMenuItem(
+          title: size.displayName,
+          action: #selector(setIndicatorSize(_:)),
+          keyEquivalent: ""
+        )
+        item.representedObject = size
+        if size == SettingsManager.shared.getIndicatorSize() { item.state = .on }
+        animationMenu.addItem(item)
+      }
     }
     let animationItem = NSMenuItem(title: "Animation Style", action: nil, keyEquivalent: "")
     animationItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
@@ -491,6 +507,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     } else {
       statusWindow?.hide()
     }
+    rebuildMenu()
+  }
+
+  @objc private func setIndicatorSize(_ sender: NSMenuItem) {
+    guard let size = sender.representedObject as? IndicatorSize else { return }
+    SettingsManager.shared.saveIndicatorSize(size)
+    statusWindow?.viewModel.indicatorSize = size
     rebuildMenu()
   }
 

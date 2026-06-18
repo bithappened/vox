@@ -56,6 +56,7 @@ final class SettingsManager {
   private let positionKey = "vox_status_window_position"
   private let transcriptionModelKey = "vox_transcription_model"
   private let animationStyleKey = "vox_recording_animation_style"
+  private let indicatorSizeKey = "vox_recording_indicator_size"
 
   // Legacy key used by versions prior to Keychain migration.
   private let legacyAPIKeyKey = "vox_api_key"
@@ -156,6 +157,18 @@ final class SettingsManager {
     guard let raw = defaults.string(forKey: animationStyleKey) else { return .tinyRobot }
     if raw == "edge_aura" { return .voiceWave }  // "Edge Aura" was renamed to "Voice Wave"
     return RecordingAnimationStyle(rawValue: raw) ?? .tinyRobot
+  }
+
+  // MARK: - Recording indicator size
+
+  func saveIndicatorSize(_ size: IndicatorSize) {
+    defaults.set(size.rawValue, forKey: indicatorSizeKey)
+  }
+
+  /// Returns `.medium` (the original Rover dimensions) by default.
+  func getIndicatorSize() -> IndicatorSize {
+    guard let raw = defaults.string(forKey: indicatorSizeKey) else { return .medium }
+    return IndicatorSize(rawValue: raw) ?? .medium
   }
 
   private func migrateLegacyAnimationStyleIfNeeded() {

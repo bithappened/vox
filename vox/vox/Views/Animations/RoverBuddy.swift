@@ -6,6 +6,8 @@ import SwiftUI
 struct RoverBuddyIndicator: View {
   let samples: [AudioSample]
   let phase: IndicatorPhase
+  /// Multiplier on Rover's native design size (see `IndicatorSize`).
+  var scale: CGFloat = 1
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var appearTime = Date().timeIntervalSinceReferenceDate
@@ -18,10 +20,12 @@ struct RoverBuddyIndicator: View {
         level: Self.voiceEnvelope(samples, now: now),
         phase: phase,
         age: now - appearTime,
-        reduceMotion: reduceMotion
+        reduceMotion: reduceMotion,
+        scale: scale
       )
     }
-    .frame(width: 132, height: 134)
+    .frame(width: RoverBuddyContent.designSize.width * scale,
+           height: RoverBuddyContent.designSize.height * scale)
     .accessibilityLabel(accessibilityLabel)
     .onAppear { appearTime = Date().timeIntervalSinceReferenceDate }
   }
@@ -68,12 +72,29 @@ struct RoverBuddyContent: View {
   var phase: IndicatorPhase
   var age: TimeInterval
   var reduceMotion: Bool = false
+  /// Multiplier on the native design size (see `IndicatorSize`).
+  var scale: CGFloat = 1
+
+  /// The box the character art is authored against. All positioning is relative
+  /// to this, so the character looks identical regardless of canvas headroom.
+  static let characterSize = CGSize(width: 132, height: 134)
+
+  /// Extra space below the feet. Rover draws its own ground shadow, and a blur
+  /// needs room to fade to nothing — without this, the Canvas clips the soft
+  /// tail and the shadow reads as a hard line instead of a smooth contact.
+  static let shadowHeadroom: CGFloat = 18
+
+  /// The full canvas Rover renders into (character box + shadow headroom).
+  /// Drawing happens in `characterSize` and the context is scaled to fill this,
+  /// so Rover stays crisp at any size.
+  static let designSize = CGSize(width: characterSize.width,
+                                 height: characterSize.height + shadowHeadroom)
 
   var body: some View {
     Canvas { context, size in
       render(into: &context, size: size)
     }
-    .frame(width: 132, height: 134)
+    .frame(width: Self.designSize.width * scale, height: Self.designSize.height * scale)
   }
 
   private var accent: Color {
@@ -87,7 +108,16 @@ struct RoverBuddyContent: View {
 
   // MARK: Orchestration
 
-  private func render(into context: inout GraphicsContext, size: CGSize) {
+  private func render(into context: inout GraphicsContext, size canvasSize: CGSize) {
+    // Map the fixed design space onto the (possibly scaled) canvas so the whole
+    // character — including blurs and shadows — scales uniformly and stays sharp.
+    let fit = min(canvasSize.width / Self.designSize.width,
+                  canvasSize.height / Self.designSize.height)
+    context.scaleBy(x: fit, y: fit)
+    // Position against the character box (top-anchored); the headroom below is
+    // left empty so the ground shadow can blur out smoothly within the canvas.
+    let size = Self.characterSize
+
     let m = motion()
     let baseX = size.width / 2 + m.shake
     let groundY = size.height - 22

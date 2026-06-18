@@ -44,14 +44,14 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
 
   var recordingFrameSize: CGSize {
     switch self {
-    case .tinyRobot: return CGSize(width: 132, height: 134)
+    case .tinyRobot: return RoverBuddyContent.designSize
     case .voiceWave: return CGSize(width: 34, height: 24)
     }
   }
 
   var transcribingFrameSize: CGSize {
     switch self {
-    case .tinyRobot: return CGSize(width: 132, height: 134)
+    case .tinyRobot: return RoverBuddyContent.designSize
     case .voiceWave: return CGSize(width: 34, height: 24)
     }
   }
@@ -64,34 +64,64 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
   }
 }
 
+// MARK: - Indicator size
+
+/// Discrete sizes for the recording indicator. Only the character styles
+/// (Rover Buddy) scale; the ambient Voice Wave ignores this. Raw values are
+/// stable so saved preferences keep loading.
+enum IndicatorSize: String, CaseIterable, Identifiable {
+  case small
+  case medium
+  case large
+
+  var id: String { rawValue }
+
+  var displayName: String {
+    switch self {
+    case .small: return "Small"
+    case .medium: return "Medium"
+    case .large: return "Large"
+    }
+  }
+
+  /// Multiplier applied to the indicator's base frame and drawing.
+  var scale: CGFloat {
+    switch self {
+    case .small: return 0.75
+    case .medium: return 1.0
+    case .large: return 1.35
+    }
+  }
+}
+
 // MARK: - Indicator factory
 
 enum StatusIndicatorFactory {
   @ViewBuilder
-  static func recording(style: RecordingAnimationStyle, samples: [AudioSample]) -> some View {
+  static func recording(style: RecordingAnimationStyle, samples: [AudioSample], size: IndicatorSize = .medium) -> some View {
     switch style {
     case .tinyRobot:
-      RoverBuddyIndicator(samples: samples, phase: .listening)
+      RoverBuddyIndicator(samples: samples, phase: .listening, scale: size.scale)
     case .voiceWave:
       VoiceWaveIndicator(samples: samples, phase: .listening)
     }
   }
 
   @ViewBuilder
-  static func transcribing(style: RecordingAnimationStyle) -> some View {
+  static func transcribing(style: RecordingAnimationStyle, size: IndicatorSize = .medium) -> some View {
     switch style {
     case .tinyRobot:
-      RoverBuddyIndicator(samples: [], phase: .transcribing)
+      RoverBuddyIndicator(samples: [], phase: .transcribing, scale: size.scale)
     case .voiceWave:
       VoiceWaveIndicator(samples: [], phase: .transcribing)
     }
   }
 
   @ViewBuilder
-  static func feedback(style: RecordingAnimationStyle, isSuccess: Bool) -> some View {
+  static func feedback(style: RecordingAnimationStyle, isSuccess: Bool, size: IndicatorSize = .medium) -> some View {
     switch style {
     case .tinyRobot:
-      RoverBuddyIndicator(samples: [], phase: isSuccess ? .success : .error)
+      RoverBuddyIndicator(samples: [], phase: isSuccess ? .success : .error, scale: size.scale)
     case .voiceWave:
       VoiceWaveIndicator(samples: [], phase: isSuccess ? .success : .error)
     }

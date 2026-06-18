@@ -31,6 +31,7 @@ final class StatusViewModel: ObservableObject {
   @Published var state: StatusState = .hidden
   @Published var samples: [AudioSample] = []
   @Published var animationStyle: RecordingAnimationStyle = .tinyRobot
+  @Published var indicatorSize: IndicatorSize = .medium
   private var lastSamplePruneTime: TimeInterval = 0
 
   /// Append a new audio sample, dropping anything older than `historyWindow`.
@@ -87,11 +88,19 @@ struct CompactStatusView: View {
 
   /// Rover lives directly on the desktop with only a small caption chip for the
   /// timer / status — the character draws its own shadow, so no box is needed.
+  ///
+  /// Negative spacing pulls the chip up into Rover's shadow headroom (empty
+  /// space the character reserves so its ground shadow can fade out) so the chip
+  /// still sits just beneath Rover rather than floating far below it. The
+  /// headroom scales with Rover, so the pull-up does too. The small bottom
+  /// padding keeps the chip's own drop shadow from being clipped.
   private var floatingLayout: some View {
-    VStack(spacing: 2) {
+    let pullUp = (RoverBuddyContent.shadowHeadroom - 4) * viewModel.indicatorSize.scale
+    return VStack(spacing: -pullUp) {
       indicator
       captionChip
     }
+    .padding(.bottom, 16)
   }
 
   @ViewBuilder
@@ -125,9 +134,17 @@ struct CompactStatusView: View {
       .fixedSize()
       .padding(.horizontal, 9)
       .padding(.vertical, 3)
-      .background(Capsule(style: .continuous).fill(.ultraThinMaterial))
+      .background(
+        // Cast the shadow from the capsule shape itself (inside the
+        // background) rather than from the whole text + translucent-material
+        // composite — otherwise it reads as a muddy box instead of a clean
+        // float. A tight contact + soft ambient pair mirrors Rover's own shadows.
+        Capsule(style: .continuous)
+          .fill(.ultraThinMaterial)
+          .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
+          .shadow(color: .black.opacity(0.10), radius: 6, y: 3)
+      )
       .overlay(Capsule(style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.6))
-      .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
       .transition(.opacity.combined(with: .scale(scale: 0.9)))
   }
 
@@ -170,32 +187,34 @@ struct CompactStatusView: View {
     case .hidden:
       EmptyView()
     case .recording:
-      StatusIndicatorFactory.recording(style: viewModel.animationStyle, samples: viewModel.samples)
+      StatusIndicatorFactory.recording(style: viewModel.animationStyle, samples: viewModel.samples, size: viewModel.indicatorSize)
         .frame(
           width: stableIndicatorFrameSize.width,
           height: stableIndicatorFrameSize.height
         )
     case .transcribing:
-      StatusIndicatorFactory.transcribing(style: viewModel.animationStyle)
+      StatusIndicatorFactory.transcribing(style: viewModel.animationStyle, size: viewModel.indicatorSize)
         .frame(
           width: stableIndicatorFrameSize.width,
           height: stableIndicatorFrameSize.height
         )
     case .success:
-      StatusIndicatorFactory.feedback(style: viewModel.animationStyle, isSuccess: true)
+      StatusIndicatorFactory.feedback(style: viewModel.animationStyle, isSuccess: true, size: viewModel.indicatorSize)
         .frame(width: stableIndicatorFrameSize.width, height: stableIndicatorFrameSize.height)
     case .error:
-      StatusIndicatorFactory.feedback(style: viewModel.animationStyle, isSuccess: false)
+      StatusIndicatorFactory.feedback(style: viewModel.animationStyle, isSuccess: false, size: viewModel.indicatorSize)
         .frame(width: stableIndicatorFrameSize.width, height: stableIndicatorFrameSize.height)
     }
   }
 
   private var stableIndicatorFrameSize: CGSize {
+    // Only the character (Rover) scales; the ambient Voice Wave keeps its size.
+    let scale = viewModel.animationStyle == .tinyRobot ? viewModel.indicatorSize.scale : 1
     let recording = viewModel.animationStyle.recordingFrameSize
     let transcribing = viewModel.animationStyle.transcribingFrameSize
     return CGSize(
-      width: max(recording.width, transcribing.width, 56),
-      height: max(recording.height, transcribing.height, 24)
+      width: max(max(recording.width, transcribing.width) * scale, 56),
+      height: max(max(recording.height, transcribing.height) * scale, 24)
     )
   }
 
@@ -304,6 +323,7 @@ final class StatusWindowController: NSObject {
   private var lastFittingSize: NSSize = .zero
   private var stateSubscription: AnyCancellable?
   private var styleSubscription: AnyCancellable?
+  private var sizeSubscription: AnyCancellable?
   private var transitionID = 0
 
   private var position: StatusWindowPosition {
@@ -317,6 +337,7 @@ final class StatusWindowController: NSObject {
   override init() {
     super.init()
     viewModel.animationStyle = SettingsManager.shared.getAnimationStyle()
+    viewModel.indicatorSize = SettingsManager.shared.getIndicatorSize()
     // When the state *kind* changes we want to resize the pill.
     stateSubscription = viewModel.$state
       .map(\.kind)
@@ -330,6 +351,11 @@ final class StatusWindowController: NSObject {
       .sink { [weak self] _ in
         DispatchQueue.main.async { self?.fitWindowSize(animated: true) }
       }
+    sizeSubscription = viewModel.$indicatorSize
+      .removeDuplicates()
+      .sink { [weak self] _ in
+        DispatchQueue.main.async { self?.fitWindowSize(animated: true) }
+      }
   }
 
   // MARK: Public API
@@ -337,6 +363,7 @@ final class StatusWindowController: NSObject {
   func showRecording(startTime: Date) {
     cancelHide()
     viewModel.animationStyle = SettingsManager.shared.getAnimationStyle()
+    viewModel.indicatorSize = SettingsManager.shared.getIndicatorSize()
     viewModel.resetSamples()
     viewModel.state = .recording(startTime: startTime)
     presentIfNeeded()
