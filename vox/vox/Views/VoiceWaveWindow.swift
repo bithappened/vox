@@ -9,7 +9,9 @@ final class VoiceWaveModel: ObservableObject {
 
 final class VoiceWaveWindowController: NSObject {
   private let model = VoiceWaveModel()
-  private var panels: [NSPanel] = []
+  /// A single panel on the active display. Re-created each session so it follows
+  /// wherever you're working, rather than blanketing every screen.
+  private var panel: NSPanel?
   private var smoothedLevel: CGFloat = 0
   private var isShowing = false
   private var screenObserver: NSObjectProtocol?
@@ -37,27 +39,26 @@ final class VoiceWaveWindowController: NSObject {
     hideWorkItem = nil
     updateModelPhase(phase)
     isShowing = true
-    ensurePanels()
-    panels.forEach { panel in
-      panel.orderFrontRegardless()
-      animate(panel: panel, alpha: 1, duration: 0.24)
-    }
+    ensurePanel()
+    guard let panel else { return }
+    panel.orderFrontRegardless()
+    animate(panel: panel, alpha: 1, duration: 0.24)
   }
 
   func hide() {
     hideWorkItem?.cancel()
     hideWorkItem = nil
-    guard isShowing || !panels.isEmpty else { return }
+    guard isShowing || panel != nil else { return }
     isShowing = false
     smoothedLevel = 0
     model.level = 0
 
-    panels.forEach { panel in
-      animate(panel: panel, alpha: 0, duration: 0.20) {
-        if !self.isShowing {
-          panel.orderOut(nil)
-        }
-      }
+    guard let panel else { return }
+    animate(panel: panel, alpha: 0, duration: 0.20) { [weak self] in
+      guard let self, !self.isShowing else { return }
+      panel.orderOut(nil)
+      // Release the panel so the next recording re-targets the active display.
+      if self.panel === panel { self.panel = nil }
     }
   }
 
@@ -87,9 +88,12 @@ final class VoiceWaveWindowController: NSObject {
     model.level = smoothedLevel
   }
 
-  private func ensurePanels() {
-    guard panels.isEmpty else { return }
-    panels = NSScreen.screens.map(makePanel(for:))
+  private func ensurePanel() {
+    guard panel == nil else { return }
+    // Target the display with keyboard focus — where you're working when you
+    // start recording. Falls back to the first screen if none is reported.
+    guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+    panel = makePanel(for: screen)
   }
 
   private func updateModelPhase(_ phase: IndicatorPhase) {
@@ -98,19 +102,26 @@ final class VoiceWaveWindowController: NSObject {
   }
 
   private func rebuildForCurrentScreens() {
-    panels.forEach { $0.orderOut(nil) }
-    panels.removeAll()
+    // Display added/removed/rearranged — discard the panel and, if mid-session,
+    // rebuild it for the now-active display.
+    panel?.orderOut(nil)
+    panel = nil
     guard isShowing else { return }
-    ensurePanels()
-    panels.forEach { panel in
-      panel.alphaValue = 1
-      panel.orderFrontRegardless()
-    }
+    ensurePanel()
+    guard let panel else { return }
+    panel.alphaValue = 1
+    panel.orderFrontRegardless()
   }
 
   private func makePanel(for screen: NSScreen) -> NSPanel {
+    // When the `screen:` argument is non-nil, AppKit treats `contentRect`'s
+    // origin as relative to THAT screen's lower-left corner — not the global
+    // coordinate space. Passing `screen.frame` (which is global) therefore
+    // double-offsets every non-primary display and drops the panel into the
+    // middle of the screen. Use a screen-local origin, then pin the frame in
+    // global coordinates explicitly so placement is unambiguous.
     let panel = NSPanel(
-      contentRect: screen.frame,
+      contentRect: NSRect(origin: .zero, size: screen.frame.size),
       styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered,
       defer: false,
@@ -129,6 +140,9 @@ final class VoiceWaveWindowController: NSObject {
     hostingView.frame = NSRect(origin: .zero, size: screen.frame.size)
     hostingView.autoresizingMask = [.width, .height]
     panel.contentView = hostingView
+    // Global-coordinate placement — this is the authoritative position and
+    // overrides any screen-local interpretation from the initializer above.
+    panel.setFrame(screen.frame, display: false)
     return panel
   }
 
