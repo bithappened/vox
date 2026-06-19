@@ -21,11 +21,18 @@ final class FoxfireView: NSView {
   /// Largest internal buffer dimension; the layer upscales to the display.
   private let maxBufferDimension: CGFloat = 1440
 
+  /// Foxfire's bioluminescence only reads on a dark field, so the overlay lays
+  /// down its own near-black veil behind the light. The desktop ghosts faintly
+  /// through (alpha < 1) so it reads as an overlay, not a blackout. Without this
+  /// the faint scaffold turns into grey scribbles over light desktops.
+  static let veilColor = CGColor(red: 0.012, green: 0.020, blue: 0.016, alpha: 0.92)
+
   override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
     layer?.contentsGravity = .resize
     layer?.isOpaque = false
+    layer?.backgroundColor = Self.veilColor
     layerContentsRedrawPolicy = .never
   }
 
