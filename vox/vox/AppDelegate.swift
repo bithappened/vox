@@ -5,7 +5,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private var statusItem: NSStatusItem?
   private var statusWindow: StatusWindowController?
-  private var voiceWaveWindow: VoiceWaveWindowController?
+  private var foxfireWindow: FoxfireWindowController?
   private var settingsWindow: SettingsWindowController?
   private var historyWindow: HistoryWindowController?
   private let audioRecorder = AudioRecorder()
@@ -25,14 +25,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     setupGlobalShortcut()
 
     statusWindow = StatusWindowController()
-    voiceWaveWindow = VoiceWaveWindowController()
+    foxfireWindow = FoxfireWindowController()
     settingsWindow = SettingsWindowController()
     historyWindow = HistoryWindowController()
 
     audioRecorder.debugMode = debugMode
     audioRecorder.onAudioLevelChange = { [weak self] level in
       self?.statusWindow?.appendSample(level)
-      self?.voiceWaveWindow?.update(level: level)
+      self?.foxfireWindow?.update(level: level)
     }
 
     if !SettingsManager.shared.hasAPIKey() {
@@ -219,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let symbolName: String
     switch style {
     case .tinyRobot: symbolName = "face.smiling"
-    case .voiceWave: symbolName = "water.waves"
+    case .foxfire: symbolName = "point.3.connected.trianglepath.dotted"
     }
     return NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
   }
@@ -312,12 +312,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     audioRecorder.startRecording { [weak self] result in
       switch result {
       case .success:
-        self?.showVoiceWave(.listening)
+        self?.showFoxfire(.listening)
       case .failure(let error):
         self?.cleanupRecording()
         self?.recordingStartTime = nil
         self?.showErrorStatus(error.localizedDescription, hideAfter: 2)
-        self?.showVoiceWave(.error, hideAfter: 2)
+        self?.showFoxfire(.error, hideAfter: 2)
       }
     }
   }
@@ -337,11 +337,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       guard let self = self else { return }
       switch result {
       case .success(let audioURL):
-        self.showVoiceWave(.transcribing)
+        self.showFoxfire(.transcribing)
         self.showTranscribingStatus()
         self.transcribe(audioURL: audioURL, recordingDuration: recordingDuration)
       case .failure(let error):
-        self.showVoiceWave(.error, hideAfter: 2)
+        self.showFoxfire(.error, hideAfter: 2)
         self.showErrorStatus(error.localizedDescription, hideAfter: 2)
       }
     }
@@ -357,7 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func cleanupRecording() {
     unregisterRecordingHotKeys()
-    voiceWaveWindow?.hide()
+    foxfireWindow?.hide()
   }
 
   private func registerRecordingHotKeys() {
@@ -423,7 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           NSPasteboard.general.setString(text, forType: .string)
 
           self.showSuccessStatus("Copied", hideAfter: 1.4)
-          self.showVoiceWave(.success, hideAfter: 1.4)
+          self.showFoxfire(.success, hideAfter: 1.4)
           self.rebuildMenu()
 
           if self.debugMode {
@@ -435,7 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         case .failure(let error):
           self.showErrorStatus(error.localizedDescription, hideAfter: 2.4)
-          self.showVoiceWave(.error, hideAfter: 2.4)
+          self.showFoxfire(.error, hideAfter: 2.4)
           if self.debugMode {
             debugLog("Transcription error: \(error.localizedDescription)")
             if let debugURL = debugURL {
@@ -475,7 +475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSPasteboard.general.setString(text, forType: .string)
 
     showSuccessStatus("Copied", hideAfter: 1)
-    showVoiceWave(.success, hideAfter: 1)
+    showFoxfire(.success, hideAfter: 1)
   }
 
   @objc private func setPosition(_ sender: NSMenuItem) {
@@ -495,15 +495,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     SettingsManager.shared.saveAnimationStyle(style)
     statusWindow?.viewModel.animationStyle = style
     if let recordingStartTime {
-      if style == .voiceWave {
+      if style == .foxfire {
         statusWindow?.hide()
-        showVoiceWave(.listening)
+        showFoxfire(.listening)
       } else {
-        voiceWaveWindow?.hide()
+        foxfireWindow?.hide()
         showRecordingStatus(startTime: recordingStartTime)
       }
-    } else if style != .voiceWave {
-      voiceWaveWindow?.hide()
+    } else if style != .foxfire {
+      foxfireWindow?.hide()
     } else {
       statusWindow?.hide()
     }
@@ -517,12 +517,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     rebuildMenu()
   }
 
-  private var isVoiceWaveStyle: Bool {
-    SettingsManager.shared.getAnimationStyle() == .voiceWave
+  private var isFoxfireStyle: Bool {
+    SettingsManager.shared.getAnimationStyle() == .foxfire
   }
 
   private func showRecordingStatus(startTime: Date) {
-    guard !isVoiceWaveStyle else {
+    guard !isFoxfireStyle else {
       statusWindow?.hide()
       return
     }
@@ -533,7 +533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func showTranscribingStatus() {
-    guard !isVoiceWaveStyle else {
+    guard !isFoxfireStyle else {
       statusWindow?.hide()
       return
     }
@@ -541,7 +541,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func showSuccessStatus(_ message: String, hideAfter delay: TimeInterval) {
-    guard !isVoiceWaveStyle else {
+    guard !isFoxfireStyle else {
       statusWindow?.hide()
       return
     }
@@ -550,7 +550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func showErrorStatus(_ message: String, hideAfter delay: TimeInterval) {
-    guard !isVoiceWaveStyle else {
+    guard !isFoxfireStyle else {
       statusWindow?.hide()
       return
     }
@@ -558,14 +558,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     statusWindow?.hide(after: delay)
   }
 
-  private func showVoiceWave(_ phase: IndicatorPhase, hideAfter delay: TimeInterval? = nil) {
-    guard SettingsManager.shared.getAnimationStyle() == .voiceWave else {
-      voiceWaveWindow?.hide()
+  private func showFoxfire(_ phase: IndicatorPhase, hideAfter delay: TimeInterval? = nil) {
+    guard SettingsManager.shared.getAnimationStyle() == .foxfire else {
+      foxfireWindow?.hide()
       return
     }
-    voiceWaveWindow?.show(phase: phase)
+    foxfireWindow?.show(phase: phase)
     if let delay {
-      voiceWaveWindow?.hide(after: delay)
+      foxfireWindow?.hide(after: delay)
     }
   }
 

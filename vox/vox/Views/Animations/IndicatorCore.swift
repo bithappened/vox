@@ -18,18 +18,19 @@ enum IndicatorPhase: Equatable {
 // MARK: - Animation style
 
 /// The two recording indicator styles vox offers: a signature character
-/// (Rover Buddy) and an ambient wave along the bottom of the screen (Voice
-/// Wave). Raw values are stable so saved preferences keep loading.
+/// (Rover Buddy) and a full-screen living mycelium of propagating light
+/// (Foxfire). The Foxfire raw value stays "voice_wave" so preferences saved
+/// under the previous ambient style keep loading.
 enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
   case tinyRobot = "tiny_robot"     // Rover Buddy — the signature mascot
-  case voiceWave = "voice_wave"
+  case foxfire = "voice_wave"       // Foxfire — full-screen mycelium network
 
   var id: String { rawValue }
 
   var displayName: String {
     switch self {
     case .tinyRobot: return "Rover Buddy"
-    case .voiceWave: return "Voice Wave"
+    case .foxfire: return "Foxfire"
     }
   }
 
@@ -37,29 +38,29 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     switch self {
     case .tinyRobot:
       return "A friendly rover that listens, thinks, and cheers — reacts to your voice."
-    case .voiceWave:
-      return "A subtle wave along the bottom of the screen that flows with your voice."
+    case .foxfire:
+      return "A living mycelium network across your screen — light propagates as you speak."
     }
   }
 
   var recordingFrameSize: CGSize {
     switch self {
     case .tinyRobot: return RoverBuddyContent.designSize
-    case .voiceWave: return CGSize(width: 34, height: 24)
+    case .foxfire: return CGSize(width: 34, height: 24)
     }
   }
 
   var transcribingFrameSize: CGSize {
     switch self {
     case .tinyRobot: return RoverBuddyContent.designSize
-    case .voiceWave: return CGSize(width: 34, height: 24)
+    case .foxfire: return CGSize(width: 34, height: 24)
     }
   }
 
   var accentColor: Color {
     switch self {
     case .tinyRobot: return Color(red: 0.99, green: 0.68, blue: 0.24)
-    case .voiceWave: return Color(red: 0.42, green: 0.92, blue: 1.0)
+    case .foxfire: return Color(red: 0.40, green: 0.95, blue: 0.58)
     }
   }
 }
@@ -102,8 +103,8 @@ enum StatusIndicatorFactory {
     switch style {
     case .tinyRobot:
       RoverBuddyIndicator(samples: samples, phase: .listening, scale: size.scale)
-    case .voiceWave:
-      VoiceWaveIndicator(samples: samples, phase: .listening)
+    case .foxfire:
+      FoxfireMiniIndicator(samples: samples, phase: .listening)
     }
   }
 
@@ -112,8 +113,8 @@ enum StatusIndicatorFactory {
     switch style {
     case .tinyRobot:
       RoverBuddyIndicator(samples: [], phase: .transcribing, scale: size.scale)
-    case .voiceWave:
-      VoiceWaveIndicator(samples: [], phase: .transcribing)
+    case .foxfire:
+      FoxfireMiniIndicator(samples: [], phase: .transcribing)
     }
   }
 
@@ -122,8 +123,8 @@ enum StatusIndicatorFactory {
     switch style {
     case .tinyRobot:
       RoverBuddyIndicator(samples: [], phase: isSuccess ? .success : .error, scale: size.scale)
-    case .voiceWave:
-      VoiceWaveIndicator(samples: [], phase: isSuccess ? .success : .error)
+    case .foxfire:
+      FoxfireMiniIndicator(samples: [], phase: isSuccess ? .success : .error)
     }
   }
 }

@@ -224,7 +224,7 @@ struct CompactStatusView: View {
   }
 
   private var labelSlotWidth: CGFloat {
-    viewModel.animationStyle == .voiceWave ? 0 : 46
+    viewModel.animationStyle == .foxfire ? 0 : 46
   }
 
   private var timerFont: Font {
