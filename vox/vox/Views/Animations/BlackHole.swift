@@ -96,16 +96,17 @@ struct BlackHoleContent: View {
   var reduceMotion: Bool = false
   var scale: CGFloat = 1
 
-  /// The box the object is authored against.
-  static let characterSize = CGSize(width: 150, height: 122)
-  /// Empty space below so the corona can fade out and the caption chip can
+  /// The box the object is authored against — snug around the visual mass so
+  /// the caption chip sits close beneath the disk.
+  static let characterSize = CGSize(width: 150, height: 112)
+  /// Empty space below so the glow can fade out and the caption chip can
   /// tuck up under the object (mirrors Rover's shadow headroom).
   static let glowHeadroom: CGFloat = 16
   static let designSize = CGSize(width: characterSize.width,
                                  height: characterSize.height + glowHeadroom)
 
   // Geometry of the system, in design space.
-  private var C: CGPoint { CGPoint(x: 75, y: 58) }
+  private var C: CGPoint { CGPoint(x: 75, y: 62) }
   private let rHole: CGFloat = 15.5
   private let diskA: CGFloat = 54
   private let diskB: CGFloat = 14.5
@@ -196,21 +197,22 @@ struct BlackHoleContent: View {
   /// like Rover's ambient seat. Without it, additive light has nothing to
   /// glow against on a bright desktop and the disk washes to pastel.
   private func drawSpaceBacking(into context: inout GraphicsContext) {
-    // Flattened to the disk's proportions and falling off fast — a pocket,
-    // not a fog. Squash the context vertically so the radial gradient itself
-    // stays elliptical.
-    let rx: CGFloat = 60
-    let squash: CGFloat = 0.60
+    // A tight gravitational vignette hugging the shadow — the hole's own
+    // darkness bleeding outward, not a stage. The disk no longer relies on
+    // it (the bands carry normal-blend paint), so it can stay small; a big
+    // pool reads as a grey smudge over light content.
+    let rx: CGFloat = 34
+    let squash: CGFloat = 0.78
     var pocket = context
-    pocket.translateBy(x: C.x, y: C.y + 2)
+    pocket.translateBy(x: C.x, y: C.y)
     pocket.scaleBy(x: 1, y: squash)
     pocket.fill(
       Path(ellipseIn: CGRect(x: -rx, y: -rx, width: rx * 2, height: rx * 2)),
       with: .radialGradient(
         Gradient(stops: [
-          .init(color: Color(red: 0.02, green: 0.03, blue: 0.07).opacity(0.66), location: 0),
-          .init(color: Color(red: 0.03, green: 0.04, blue: 0.09).opacity(0.34), location: 0.58),
-          .init(color: .clear, location: 0.95)
+          .init(color: Color(red: 0.02, green: 0.03, blue: 0.07).opacity(0.45), location: 0),
+          .init(color: Color(red: 0.03, green: 0.04, blue: 0.09).opacity(0.20), location: 0.55),
+          .init(color: .clear, location: 0.92)
         ]),
         center: .zero, startRadius: 0, endRadius: rx))
   }
@@ -255,31 +257,33 @@ struct BlackHoleContent: View {
   }
 
   /// The far side of the disk, lensed over the top of the shadow — the
-  /// Interstellar "hat brim". Drawn as continuous bands, with the beamed
-  /// (approaching) end brightened by a blurred overlay.
+  /// Interstellar "hat brim". Painted body first (stacked widths give it
+  /// volume), then a blurred blaze on the approaching end.
   private func drawLensedArc(into context: inout GraphicsContext, pal: HolePalette, a: CGFloat, T: CGFloat) {
-    var light = context
-    light.blendMode = .plusLighter
+    let presence = 0.72 + 0.28 * a
     let whole = arcPath(.pi + 0.05, 2 * .pi - 0.05, T, lensed: true)
-    stroke(&light, whole, pal.mid.opacity(0.18 * a), 3.2)
-    stroke(&light, whole, pal.hot.opacity(0.30 * a), 1.3)
-    // Doppler overlay: the back-left quadrant approaches, so it blazes.
-    var beamed = light
+    stroke(&context, whole, pal.deep.opacity(0.30 * presence), 4.6)
+    stroke(&context, whole, pal.mid.opacity(0.48 * presence), 2.8)
+    stroke(&context, whole, pal.hot.opacity(0.60 * presence), 1.2)
+
+    var beamed = context
+    beamed.blendMode = .plusLighter
     beamed.addFilter(.blur(radius: 2.4))
     let bright = arcPath(.pi + 0.15, .pi + 0.62 * .pi, T, lensed: true)
-    beamed.stroke(bright, with: .color(pal.hot.opacity(0.34 * a)),
-                  style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+    beamed.stroke(bright, with: .color(pal.hot.opacity(0.20 + 0.24 * a)),
+                  style: StrokeStyle(lineWidth: 3.0, lineCap: .round))
   }
 
   private func drawPhotonRing(into context: inout GraphicsContext, pal: HolePalette, a: CGFloat) {
-    var light = context
-    light.blendMode = .plusLighter
     let r = rHole * 1.20
     let ring = Path(ellipseIn: CGRect(x: C.x - r, y: C.y - r, width: r * 2, height: r * 2))
-    var halo = light
+    // A crisp painted ring so the light circle survives any backdrop…
+    context.stroke(ring, with: .color(pal.photon.opacity(0.70)), lineWidth: 0.8)
+    // …and an additive halo that blooms as the disk feeds.
+    var halo = context
+    halo.blendMode = .plusLighter
     halo.addFilter(.blur(radius: 1.8))
-    halo.stroke(ring, with: .color(pal.photon.opacity(0.22 + 0.16 * a)), lineWidth: 1.8)
-    light.stroke(ring, with: .color(pal.photon.opacity(0.40 + 0.22 * a)), lineWidth: 0.7)
+    halo.stroke(ring, with: .color(pal.photon.opacity(0.18 + 0.20 * a)), lineWidth: 1.8)
   }
 
   private func drawHorizon(into context: inout GraphicsContext, pal: HolePalette) {
@@ -323,32 +327,53 @@ struct BlackHoleContent: View {
     under.addLine(to: diskPoint(0.75 * .pi, T, radial: 0.42))
     shade.stroke(under, with: .color(.black.opacity(0.30)), lineWidth: 5)
 
+    let th0 = 0.04 * .pi, th1 = 0.96 * .pi
+    let presence = 0.72 + 0.28 * a  // the disk never fades to wireframe
+
+    // Body first, in normal blend: overlapping painted orbits build a
+    // continuous volumetric band — ink that reads over white documents and
+    // dark wallpapers alike. Hot inner edge, deep outer fade. Outer orbits
+    // stop short of the ansae so the tips taper to points instead of
+    // fanning like a spread deck; a hair of blur melts the color steps.
+    struct Orbit { let radial: CGFloat; let width: CGFloat; let color: Color; let alpha: CGFloat }
+    let bands = [
+      Orbit(radial: 0.70, width: 3.6, color: pal.core, alpha: 0.80),
+      Orbit(radial: 0.78, width: 4.2, color: pal.hot, alpha: 0.72),
+      Orbit(radial: 0.86, width: 4.6, color: pal.hot, alpha: 0.55),
+      Orbit(radial: 0.94, width: 5.0, color: pal.mid, alpha: 0.46),
+      Orbit(radial: 1.02, width: 5.2, color: pal.mid, alpha: 0.34),
+      Orbit(radial: 1.10, width: 5.2, color: pal.deep, alpha: 0.24),
+      Orbit(radial: 1.18, width: 5.0, color: pal.deep, alpha: 0.14)
+    ]
+    var body = context
+    body.addFilter(.blur(radius: 0.9))
+    for band in bands {
+      let taper = Double(band.radial - 0.70) * 0.42
+      stroke(&body, arcPath(th0 + taper, th1 - taper, T, radial: band.radial),
+             band.color.opacity(band.alpha * presence), band.width)
+    }
+
+    // Doppler, painterly: a blurred shade dims the receding (right) side, a
+    // blurred blaze lifts the approaching side — no seams, just light.
+    var recede = context
+    recede.addFilter(.blur(radius: 3.0))
+    recede.stroke(arcPath(0.07 * .pi, 0.42 * .pi, T, radial: 0.94),
+                  with: .color(.black.opacity(0.20 * presence)),
+                  style: StrokeStyle(lineWidth: 8.5, lineCap: .round))
+
     var light = context
     light.blendMode = .plusLighter
-    let thick = 0.8 + 0.5 * a
-    let th0 = 0.04 * .pi, th1 = 0.96 * .pi
-
-    // The disk has radial body: a wide cool underglow, then outer, mid, and
-    // white-hot inner orbits — a disk, not a ribbon. Continuous paths keep
-    // the additive light seam-free.
-    var wide = light
-    wide.addFilter(.blur(radius: 3.0))
-    wide.stroke(arcPath(th0, th1, T), with: .color(pal.deep.opacity(0.14 * a)),
-                style: StrokeStyle(lineWidth: 9.5 * thick, lineCap: .round))
-    stroke(&light, arcPath(th0, th1, T), pal.mid.opacity(0.28 * a), 3.8 * thick)
-    stroke(&light, arcPath(th0, th1, T, radial: 0.88), pal.hot.opacity(0.38 * a), 1.8 * thick)
-    stroke(&light, arcPath(th0, th1, T, radial: 0.76), pal.core.opacity(0.34 * a), 0.9)
-
-    // Doppler overlay: the approaching (left, θ→π) side blazes; blur melts
-    // the highlight into the bands with no hard boundary.
     var beamed = light
     beamed.addFilter(.blur(radius: 2.6))
-    let bright = arcPath(0.52 * .pi, th1, T, radial: 0.94)
-    beamed.stroke(bright, with: .color(pal.hot.opacity(0.42 * a)),
-                  style: StrokeStyle(lineWidth: 4.6 * thick, lineCap: .round))
-    let brightCore = arcPath(0.62 * .pi, 0.92 * .pi, T, radial: 0.86)
-    beamed.stroke(brightCore, with: .color(pal.core.opacity(0.38 * a)),
-                  style: StrokeStyle(lineWidth: 2.2 * thick, lineCap: .round))
+    beamed.stroke(arcPath(0.52 * .pi, th1, T, radial: 0.94),
+                  with: .color(pal.hot.opacity(0.30 + 0.28 * a)),
+                  style: StrokeStyle(lineWidth: 5.4, lineCap: .round))
+    beamed.stroke(arcPath(0.62 * .pi, 0.92 * .pi, T, radial: 0.84),
+                  with: .color(pal.core.opacity(0.22 + 0.30 * a)),
+                  style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+    // The inner rim runs white-hot when fed.
+    stroke(&light, arcPath(0.30 * .pi, 0.92 * .pi, T, radial: 0.70),
+           pal.core.opacity(0.20 + 0.35 * a), 1.0)
   }
 
   private func spotAngle(_ i: Int) -> Double {

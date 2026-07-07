@@ -1,0 +1,113 @@
+// swiftlint:disable identifier_name
+// Visual-QA harness: renders every style/phase to PNGs for eyeball review.
+// Skipped unless VOX_RENDER_QA_DIR is set, so normal test runs pay nothing:
+//   VOX_RENDER_QA_DIR=/tmp/vox-render-qa swift test --filter RenderQATests
+// Review over BOTH backgrounds — additive light that looks great on dark can
+// vanish over white (that exact miss shipped once; the harness exists so it
+// doesn't again).
+
+import AppKit
+import SwiftUI
+import XCTest
+
+@testable import vox
+
+@MainActor
+final class RenderQATests: XCTestCase {
+  private var outDir: URL!
+
+  override func setUpWithError() throws {
+    let dir = ProcessInfo.processInfo.environment["VOX_RENDER_QA_DIR"]
+    try XCTSkipIf(dir == nil, "set VOX_RENDER_QA_DIR to render QA snapshots")
+    outDir = URL(fileURLWithPath: dir!)
+  }
+
+  private func write(_ image: NSImage, _ name: String) throws {
+    try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+    guard let tiff = image.tiffRepresentation,
+          let rep = NSBitmapImageRep(data: tiff),
+          let png = rep.representation(using: .png, properties: [:]) else {
+      XCTFail("no png for \(name)"); return
+    }
+    try png.write(to: outDir.appendingPathComponent("\(name).png"))
+  }
+
+  /// Snapshot a SwiftUI view over a desktop stand-in. The light one is
+  /// near-white on purpose — like a document window, the hostile case.
+  private func snapshot<V: View>(_ view: V, size: CGSize, dark: Bool) -> NSImage {
+    let bg = dark ? Color(red: 0.09, green: 0.10, blue: 0.13) : Color(red: 0.97, green: 0.97, blue: 0.96)
+    let hosting = NSHostingView(rootView: ZStack { bg; view }.frame(width: size.width, height: size.height))
+    hosting.frame = CGRect(origin: .zero, size: size)
+    let window = NSWindow(contentRect: hosting.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = hosting
+    hosting.layoutSubtreeIfNeeded()
+    let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds)!
+    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+    let image = NSImage(size: size)
+    image.addRepresentation(rep)
+    return image
+  }
+
+  private struct RenderCase {
+    let phase: IndicatorPhase
+    let level: CGFloat
+    let time: TimeInterval
+    let name: String
+  }
+
+  func testRenderBlackHolePhases() throws {
+    let cases = [
+      RenderCase(phase: .listening, level: 0.85, time: 3.7, name: "bh-listening-loud"),
+      RenderCase(phase: .listening, level: 0.10, time: 1.2, name: "bh-listening-quiet"),
+      RenderCase(phase: .transcribing, level: 0, time: 2.3, name: "bh-transcribing"),
+      RenderCase(phase: .success, level: 0, time: 5.0, name: "bh-success"),
+      RenderCase(phase: .error, level: 0, time: 1.8, name: "bh-error")
+    ]
+    for item in cases {
+      let (phase, level, t, name) = (item.phase, item.level, item.time, item.name)
+      let content = BlackHoleContent(
+        time: t, level: level, phase: phase, age: 0.8, reduceMotion: false, scale: 2)
+      let size = CGSize(width: BlackHoleContent.designSize.width * 2,
+                        height: BlackHoleContent.designSize.height * 2)
+      try write(snapshot(content, size: size, dark: true), name + "-dark")
+      try write(snapshot(content, size: size, dark: false), name + "-light")
+    }
+  }
+
+  func testRenderAurora() throws {
+    for (phase, name) in [(IndicatorPhase.listening, "aurora-listening"),
+                          (.transcribing, "aurora-transcribing"),
+                          (.error, "aurora-error"),
+                          (.success, "aurora-success")] {
+      let view = AuroraView(frame: NSRect(x: 0, y: 0, width: 1600, height: 1000))
+      let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+      window.contentView = view
+      view.start(phase: phase)
+      for _ in 0..<30 { view.setLevel(0.8) }
+
+      let size = view.bounds.size
+      let img = NSImage(size: size)
+      img.lockFocus()
+      NSColor(calibratedRed: 0.97, green: 0.97, blue: 0.96, alpha: 1).setFill()
+      NSRect(origin: .zero, size: size).fill()
+      if let ctx = NSGraphicsContext.current?.cgContext, let layer = view.layer {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.render(in: ctx)
+        CATransaction.commit()
+      }
+      img.unlockFocus()
+      try write(img, name)
+    }
+  }
+
+  func testRenderMiniIndicators() throws {
+    for (phase, name) in [(IndicatorPhase.listening, "mini-listening"),
+                          (.error, "mini-error")] {
+      let samples = [AudioSample(level: 0.8, time: Date().timeIntervalSinceReferenceDate)]
+      let mini = AuroraMiniIndicator(samples: samples, phase: phase)
+      try write(snapshot(mini.frame(width: 34, height: 24), size: CGSize(width: 68, height: 48), dark: true),
+                name + "-aurora")
+    }
+  }
+}
