@@ -55,7 +55,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .tinyRobot:
       return "A friendly rover that listens, thinks, and cheers — reacts to your voice."
     case .blackHole:
-      return "A pocket black hole devours your words — blazing accretion disk, jets when it lands."
+      return "A pocket black hole devours your words — the disk blazes as you speak, the ring flares when they land."
     case .vuMeter:
       return "A warm analog meter from the tape-deck era — the needle rides your voice."
     case .constellation:

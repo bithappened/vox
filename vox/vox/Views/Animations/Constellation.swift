@@ -143,20 +143,98 @@ final class ConstellationField {
     return ignited
   }
 
-  /// Success seals the figure: the two farthest-apart leaf stars join.
+  /// Success seals the figure: the farthest-apart unlinked pair joins —
+  /// preferring a seam that doesn't graze a third star, because a closing
+  /// line through someone's halo reads as a mistake, not a figure.
   func closeLoop() -> Link? {
     guard !closedLoop, stars.count >= 3 else { return nil }
     closedLoop = true
     var best: (Link, CGFloat) = (Link(from: 0, to: stars.count - 1), -1)
+    var bestClean: (Link, CGFloat)?
     for i in stars.indices {
       for j in stars.indices where j > i && !links.contains(Link(from: j, to: i)) && !links.contains(Link(from: i, to: j)) {
         let d = hypot(stars[i].x - stars[j].x, stars[i].y - stars[j].y)
         if d > best.1 { best = (Link(from: i, to: j), d) }
+        let clean = stars.indices.allSatisfy { k in
+          k == i || k == j || Self.pointToSegment(stars[k], stars[i], stars[j]) > 0.07
+        }
+        if clean, d > (bestClean?.1 ?? -1) { bestClean = (Link(from: i, to: j), d) }
       }
     }
-    links.append(best.0)
-    return best.0
+    let choice = bestClean ?? best
+    links.append(choice.0)
+    return choice.0
   }
+
+  private static func pointToSegment(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+    let ab = CGPoint(x: b.x - a.x, y: b.y - a.y)
+    let len2 = ab.x * ab.x + ab.y * ab.y
+    guard len2 > 0 else { return hypot(p.x - a.x, p.y - a.y) }
+    let t = max(0, min(1, ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2))
+    return hypot(p.x - (a.x + t * ab.x), p.y - (a.y + t * ab.y))
+  }
+}
+
+// MARK: - Star sprites
+
+/// Pre-rendered starlight: ink seat → halo → hot core, plus a whisper of a
+/// diffraction cross on the primaries. CALayer discs with borders read as
+/// buttons and layer shadows never read as light — a painted sprite does.
+private enum StarTier { case primary, secondary, minor }
+
+private struct StarLook {
+  let core: NSColor; let halo: NSColor; let ink: NSColor
+}
+
+private func starSpriteRadius(_ tier: StarTier) -> CGFloat {
+  switch tier {
+  case .primary: return 11
+  case .secondary: return 8
+  case .minor: return 6.5
+  }
+}
+
+private func starSprite(tier: StarTier, look: StarLook) -> CGImage? {
+  let R = starSpriteRadius(tier)
+  let px = Int(R * 4)  // 2× for Retina
+  guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+        let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8,
+                            bytesPerRow: 0, space: space,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+  else { return nil }
+  ctx.scaleBy(x: 2, y: 2)
+  let c = CGPoint(x: R, y: R)
+  func radial(_ color: NSColor, _ stops: [(CGFloat, CGFloat)], radius: CGFloat) {
+    let colors = stops.map { color.withAlphaComponent($0.1).cgColor } as CFArray
+    var locs = stops.map { $0.0 }
+    guard let grad = CGGradient(colorsSpace: space, colors: colors, locations: &locs) else { return }
+    ctx.drawRadialGradient(grad, startCenter: c, startRadius: 0,
+                           endCenter: c, endRadius: radius, options: [])
+  }
+  // The ink seat keeps the star legible over white — a soft-edged dark
+  // grounding, never a hard border ring.
+  radial(look.ink, [(0, 0.42), (0.55, 0.28), (1, 0)], radius: R * 0.62)
+  radial(look.halo, [(0, 0.70), (0.35, 0.36), (1, 0)], radius: R)
+  if tier == .primary {  // diffraction cross, barely there
+    let armColors = [look.core.withAlphaComponent(0.38).cgColor,
+                     look.core.withAlphaComponent(0).cgColor] as CFArray
+    var armLocs: [CGFloat] = [0, 1]
+    if let arm = CGGradient(colorsSpace: space, colors: armColors, locations: &armLocs) {
+      for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+        ctx.saveGState()
+        ctx.clip(to: CGRect(x: c.x + (dx < 0 ? -R * 0.85 : (dx > 0 ? 0.35 : -0.35)),
+                            y: c.y + (dy < 0 ? -R * 0.85 : (dy > 0 ? 0.35 : -0.35)),
+                            width: dx == 0 ? 0.7 : R * 0.85 - 0.35,
+                            height: dy == 0 ? 0.7 : R * 0.85 - 0.35))
+        ctx.drawLinearGradient(arm, start: c,
+                               end: CGPoint(x: c.x + CGFloat(dx) * R * 0.85,
+                                            y: c.y + CGFloat(dy) * R * 0.85), options: [])
+        ctx.restoreGState()
+      }
+    }
+  }
+  radial(look.core, [(0, 1.0), (0.55, 0.85), (1, 0)], radius: R * 0.30)
+  return ctx.makeImage()
 }
 
 // MARK: - Layer view
@@ -166,9 +244,16 @@ final class ConstellationView: NSView {
   private var linkLayers: [CAShapeLayer] = []
   private var underLayers: [CAShapeLayer] = []
   private var comet: CALayer?
+  private var cometTrailer: CALayer?
   private var phase: IndicatorPhase = .listening
   private var built = false
+  private var spriteCache: [String: CGImage] = [:]
   var reduceMotion = false
+
+  /// Shared media-time epoch (same trick as the fireflies): twinkle phases
+  /// are functions of absolute time, so the view swap at each phase change
+  /// can't make the whole sky blink in unison.
+  private static let choreographyEpoch: CFTimeInterval = CACurrentMediaTime()
 
   private let field = ConstellationField.shared
 
@@ -186,6 +271,39 @@ final class ConstellationView: NSView {
 
   private func point(_ unit: CGPoint) -> CGPoint {
     CGPoint(x: unit.x * bounds.width, y: (1 - unit.y) * bounds.height)
+  }
+
+  private func tier(_ index: Int) -> StarTier {
+    index % 5 == 0 ? .primary : (index % 3 == 1 ? .minor : .secondary)
+  }
+
+  private func sprite(_ tier: StarTier) -> CGImage? {
+    let cls: String
+    switch phase {
+    case .success: cls = "gold"
+    case .error: cls = "ember"
+    default: cls = "cool"
+    }
+    let key = "\(tier)-\(cls)"
+    if let hit = spriteCache[key] { return hit }
+    let look: StarLook
+    switch phase {
+    case .success:
+      look = StarLook(core: NSColor(red: 1, green: 0.98, blue: 0.88, alpha: 1),
+                      halo: NSColor(red: 1, green: 0.85, blue: 0.45, alpha: 1),
+                      ink: NSColor(red: 0.20, green: 0.13, blue: 0.03, alpha: 1))
+    case .error:
+      look = StarLook(core: NSColor(red: 1, green: 0.80, blue: 0.70, alpha: 1),
+                      halo: NSColor(red: 1, green: 0.48, blue: 0.32, alpha: 1),
+                      ink: NSColor(red: 0.18, green: 0.06, blue: 0.04, alpha: 1))
+    default:
+      look = StarLook(core: .white,
+                      halo: NSColor(red: 0.62, green: 0.78, blue: 1.0, alpha: 1),
+                      ink: NSColor(red: 0.07, green: 0.10, blue: 0.22, alpha: 1))
+    }
+    let image = starSprite(tier: tier, look: look)
+    spriteCache[key] = image
+    return image
   }
 
   // MARK: Applying state
@@ -221,53 +339,33 @@ final class ConstellationView: NSView {
   private func rebuild(animated: Bool) {
     guard let root = layer, bounds.width > 10 else { return }
     root.sublayers?.forEach { $0.removeFromSuperlayer() }
-    starLayers = []; linkLayers = []; underLayers = []; comet = nil
+    starLayers = []; linkLayers = []; underLayers = []; comet = nil; cometTrailer = nil
     built = true
 
     for link in field.links { addLinkLayers(link, animated: false) }
-    for (i, _) in field.stars.enumerated() { addStarLayer(i, popIn: false) }
+    for i in field.stars.indices { addStarLayer(i, popIn: false) }
     applyPhaseTint()
-  }
-
-  private func starColor() -> (core: NSColor, halo: NSColor, ring: NSColor) {
-    switch phase {
-    case .success: return (NSColor(red: 1, green: 0.96, blue: 0.82, alpha: 1),
-                           NSColor(red: 1, green: 0.86, blue: 0.45, alpha: 1),
-                           NSColor(red: 0.45, green: 0.30, blue: 0.08, alpha: 0.85))
-    case .error: return (NSColor(red: 1, green: 0.78, blue: 0.68, alpha: 1),
-                         NSColor(red: 1, green: 0.45, blue: 0.30, alpha: 1),
-                         NSColor(red: 0.40, green: 0.12, blue: 0.08, alpha: 0.85))
-    default: return (NSColor.white,
-                     NSColor(red: 0.62, green: 0.78, blue: 1.0, alpha: 1),
-                     NSColor(red: 0.14, green: 0.18, blue: 0.36, alpha: 0.85))
-    }
   }
 
   private func addStarLayer(_ index: Int, popIn: Bool) {
     guard let root = layer, index < field.stars.count else { return }
-    let colors = starColor()
-    let r: CGFloat = index % 5 == 0 ? 3.4 : 2.5  // a few brighter primaries
+    let starTier = tier(index)
+    let R = starSpriteRadius(starTier)
     let star = CALayer()
-    star.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
+    star.bounds = CGRect(x: 0, y: 0, width: R * 2, height: R * 2)
     star.position = point(field.stars[index])
-    star.cornerRadius = r
-    star.backgroundColor = colors.core.cgColor
-    // The ink ring keeps the star legible over white; the shadow is its glow.
-    star.borderWidth = 0.8
-    star.borderColor = colors.ring.cgColor
-    star.shadowColor = colors.halo.cgColor
-    star.shadowOpacity = 0.95
-    star.shadowRadius = 3.2
-    star.shadowOffset = .zero
+    star.contents = sprite(starTier)
+    star.contentsScale = 2
     root.addSublayer(star)
     starLayers.append(star)
+    addTwinkle(star, index: index)
 
     guard popIn && !reduceMotion else {
       if popIn { star.opacity = 1 }
       return
     }
     let pop = CAKeyframeAnimation(keyPath: "transform.scale")
-    pop.values = [0.1, 1.65, 0.9, 1.0]
+    pop.values = [0.1, 1.5, 0.92, 1.0]
     pop.keyTimes = [0, 0.42, 0.75, 1]
     pop.duration = 0.5
     pop.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -279,25 +377,50 @@ final class ConstellationView: NSView {
     star.add(fade, forKey: "fade")
   }
 
+  /// Real skies breathe. A slow decorrelated flicker per star — deep enough
+  /// to feel alive, shallow enough to never distract from the figure.
+  private func addTwinkle(_ star: CALayer, index: Int) {
+    guard !reduceMotion, phase != .error else { return }
+    let twinkle = CAKeyframeAnimation(keyPath: "opacity")
+    twinkle.values = [1.0, 0.72, 0.94, 0.80, 1.0]
+    twinkle.keyTimes = [0, 0.30, 0.55, 0.80, 1]
+    twinkle.duration = 3.2 + Double((index * 37) % 17) / 10
+    twinkle.repeatCount = .infinity
+    twinkle.timeOffset = Double(index) * 0.61
+    twinkle.beginTime = Self.choreographyEpoch
+    star.add(twinkle, forKey: "twinkle")
+  }
+
   private func addLinkLayers(_ link: ConstellationField.Link, animated: Bool) {
     guard let root = layer,
           link.from < field.stars.count, link.to < field.stars.count else { return }
+    // Chart lines stop short of the stars — the figure connects glows, it
+    // never stabs through them.
+    let from = point(field.stars[link.to])
+    let to = point(field.stars[link.from])
+    let d = hypot(to.x - from.x, to.y - from.y)
+    guard d > 1 else { return }
+    let ux = (to.x - from.x) / d, uy = (to.y - from.y) / d
+    let insetFrom = starSpriteRadius(tier(link.to)) * 0.55 + 2.0
+    let insetTo = starSpriteRadius(tier(link.from)) * 0.55 + 2.0
+    guard d > insetFrom + insetTo + 2 else { return }
     let path = CGMutablePath()
-    path.move(to: point(field.stars[link.to]))
-    path.addLine(to: point(field.stars[link.from]))
+    path.move(to: CGPoint(x: from.x + ux * insetFrom, y: from.y + uy * insetFrom))
+    path.addLine(to: CGPoint(x: to.x - ux * insetTo, y: to.y - uy * insetTo))
 
-    // Ink under-stroke then light over-stroke: the pair reads on any desktop.
+    // Ink under-stroke then light over-stroke, near-matched widths so the
+    // pair reads as one line with a dark edge — never tram tracks.
     let under = CAShapeLayer()
     under.path = path
-    under.strokeColor = NSColor(red: 0.10, green: 0.14, blue: 0.30, alpha: 0.38).cgColor
+    under.strokeColor = NSColor(red: 0.08, green: 0.11, blue: 0.24, alpha: 0.30).cgColor
     under.fillColor = nil
-    under.lineWidth = 2.0
+    under.lineWidth = 1.4
     under.lineCap = .round
     let over = CAShapeLayer()
     over.path = path
-    over.strokeColor = NSColor(red: 0.80, green: 0.88, blue: 1.0, alpha: 0.95).cgColor
+    over.strokeColor = NSColor(red: 0.78, green: 0.86, blue: 1.0, alpha: 0.62).cgColor
     over.fillColor = nil
-    over.lineWidth = 0.9
+    over.lineWidth = 0.8
     over.lineCap = .round
 
     // Lines live under the stars.
@@ -328,59 +451,86 @@ final class ConstellationView: NSView {
   // MARK: Phase choreography
 
   private func applyPhaseTint() {
-    let colors = starColor()
-    let lineAlpha: Float = phase == .error ? 0.55 : 1.0
+    if phase == .error {
+      // Freeze each twinkle where it is before removing it, so the dim-down
+      // glides from the current brightness instead of snapping to full.
+      for star in starLayers {
+        let current = star.presentation()?.opacity ?? star.opacity
+        star.removeAnimation(forKey: "twinkle")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        star.opacity = current
+        CATransaction.commit()
+      }
+    }
     CATransaction.begin()
     CATransaction.setAnimationDuration(0.5)
-    for star in starLayers {
-      star.backgroundColor = colors.core.cgColor
-      star.shadowColor = colors.halo.cgColor
-      star.borderColor = colors.ring.cgColor
+    for (i, star) in starLayers.enumerated() {
+      star.contents = sprite(tier(i))  // contents swap crossfades in CA
       star.opacity = phase == .error ? 0.7 : 1
     }
     let overColor = phase == .success
-      ? NSColor(red: 1, green: 0.88, blue: 0.55, alpha: 1)
+      ? NSColor(red: 1, green: 0.88, blue: 0.55, alpha: 0.82)
       : phase == .error
-        ? NSColor(red: 1, green: 0.55, blue: 0.38, alpha: 0.8)
-        : NSColor(red: 0.80, green: 0.88, blue: 1.0, alpha: 0.95)
+        ? NSColor(red: 1, green: 0.55, blue: 0.38, alpha: 0.45)
+        : NSColor(red: 0.78, green: 0.86, blue: 1.0, alpha: 0.62)
     for line in linkLayers {
       line.strokeColor = overColor.cgColor
-      line.opacity = lineAlpha
     }
     CATransaction.commit()
+
+    if phase != .error && !reduceMotion {
+      for (i, star) in starLayers.enumerated() where star.animation(forKey: "twinkle") == nil {
+        addTwinkle(star, index: i)
+      }
+    }
   }
 
-  /// Transcribing: a comet retraces the figure the voice drew.
+  /// Transcribing: a comet retraces the figure the voice drew — a bright
+  /// head and a dimmer trailer a breath behind it.
   private func startComet() {
     applyPhaseTint()
     guard !reduceMotion, field.links.count >= 1, comet == nil, let root = layer else { return }
-    let dot = CALayer()
-    dot.bounds = CGRect(x: 0, y: 0, width: 5, height: 5)
-    dot.cornerRadius = 2.5
-    dot.backgroundColor = NSColor.white.cgColor
-    dot.shadowColor = NSColor(red: 0.62, green: 0.85, blue: 1.0, alpha: 1).cgColor
-    dot.shadowOpacity = 1
-    dot.shadowRadius = 4
-    dot.shadowOffset = .zero
-    root.addSublayer(dot)
-    comet = dot
-
     let path = CGMutablePath()
-    path.move(to: point(field.stars[field.links[0].to]))
+    let start = point(field.stars[field.links[0].to])
+    path.move(to: start)
     for link in field.links {
       path.addLine(to: point(field.stars[link.to]))
       path.addLine(to: point(field.stars[link.from]))
     }
-    let travel = CAKeyframeAnimation(keyPath: "position")
-    travel.path = path
-    travel.duration = max(1.6, Double(field.links.count) * 0.45)
-    travel.repeatCount = .infinity
-    travel.calculationMode = .paced
-    dot.add(travel, forKey: "trace")
+    let duration = max(1.6, Double(field.links.count) * 0.45)
+
+    func makeRider(scale: CGFloat, opacity: Float, lag: Double) -> CALayer {
+      let rider = CALayer()
+      let R = starSpriteRadius(.minor) * scale
+      rider.bounds = CGRect(x: 0, y: 0, width: R * 2, height: R * 2)
+      rider.position = start  // model value: snapshots see the path start
+      rider.contents = sprite(.minor)
+      rider.contentsScale = 2
+      rider.opacity = opacity
+      root.addSublayer(rider)
+      let travel = CAKeyframeAnimation(keyPath: "position")
+      travel.path = path
+      travel.duration = duration
+      travel.repeatCount = .infinity
+      travel.calculationMode = .paced
+      travel.timeOffset = lag
+      rider.add(travel, forKey: "trace")
+      return rider
+    }
+    comet = makeRider(scale: 0.85, opacity: 1, lag: 0)
+    cometTrailer = makeRider(scale: 0.55, opacity: 0.45, lag: duration - 0.12)
   }
 
-  /// Success: the loop closes and the whole figure flares gold.
+  private func clearComet() {
+    comet?.removeFromSuperlayer(); comet = nil
+    cometTrailer?.removeFromSuperlayer(); cometTrailer = nil
+  }
+
+  /// Success: the loop closes and the figure brightens gold, star by star —
+  /// a ripple running the sky, not a camera flash.
   private func celebrate() {
+    clearComet()
     if let closing = field.closeLoop() {
       addLinkLayers(closing, animated: true)
     }
@@ -388,9 +538,9 @@ final class ConstellationView: NSView {
     guard !reduceMotion else { return }
     for (i, star) in starLayers.enumerated() {
       let pulse = CAKeyframeAnimation(keyPath: "transform.scale")
-      pulse.values = [1, 1.8, 1]
+      pulse.values = [1, 1.45, 1]
       pulse.duration = 0.6
-      pulse.beginTime = CACurrentMediaTime() + Double(i) * 0.03  // a ripple, not a blink
+      pulse.beginTime = CACurrentMediaTime() + Double(i) * 0.05
       pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
       star.add(pulse, forKey: "cheer")
     }
@@ -398,6 +548,7 @@ final class ConstellationView: NSView {
 
   /// Error: the sky dims to embers and sags, quietly.
   private func mourn() {
+    clearComet()
     applyPhaseTint()
     guard !reduceMotion, let root = layer else { return }
     let sag = CABasicAnimation(keyPath: "transform.translation.y")

@@ -39,7 +39,7 @@ struct BlackHoleIndicator: View {
     switch phase {
     case .listening: return "Recording — Black Hole feeding"
     case .transcribing: return "Transcribing — Black Hole spinning"
-    case .success: return "Copied — Black Hole jet"
+    case .success: return "Copied — Black Hole ring flare"
     case .error: return "Error — Black Hole cooling"
     }
   }
@@ -75,9 +75,9 @@ private struct HolePalette {
       hot: Color(red: 0.72, green: 0.90, blue: 1.0), core: Color(red: 0.93, green: 0.98, blue: 1.0),
       photon: Color(red: 0.85, green: 0.95, blue: 1.0), rim: Color(red: 0.40, green: 0.52, blue: 1.0))
     case .success: return HolePalette(
-      deep: Color(red: 0.85, green: 0.55, blue: 0.12), mid: Color(red: 1.0, green: 0.78, blue: 0.28),
-      hot: Color(red: 1.0, green: 0.94, blue: 0.62), core: Color(red: 1.0, green: 1.0, blue: 0.93),
-      photon: Color(red: 1.0, green: 0.98, blue: 0.85), rim: Color(red: 0.55, green: 0.90, blue: 0.60))
+      deep: Color(red: 0.80, green: 0.54, blue: 0.16), mid: Color(red: 1.0, green: 0.78, blue: 0.32),
+      hot: Color(red: 1.0, green: 0.92, blue: 0.62), core: Color(red: 1.0, green: 0.99, blue: 0.90),
+      photon: Color(red: 1.0, green: 0.96, blue: 0.80), rim: Color(red: 0.96, green: 0.84, blue: 0.50))
     case .error: return HolePalette(
       deep: Color(red: 0.45, green: 0.08, blue: 0.10), mid: Color(red: 0.82, green: 0.20, blue: 0.16),
       hot: Color(red: 1.0, green: 0.42, blue: 0.30), core: Color(red: 1.0, green: 0.64, blue: 0.50),
@@ -108,6 +108,7 @@ struct BlackHoleContent: View {
   // Geometry of the system, in design space.
   private var C: CGPoint { CGPoint(x: 75, y: 62) }
   private let rHole: CGFloat = 15.5
+  private let rRing: CGFloat = 15.5 * 1.13
   private let diskA: CGFloat = 54
   private let diskB: CGFloat = 14.5
 
@@ -131,28 +132,35 @@ struct BlackHoleContent: View {
 
     drawSpaceBacking(into: &context)
     drawCorona(into: &context, pal: pal, a: a)
-    if phase == .success { drawJet(into: &context, pal: pal, main: false) }
     drawLensedArc(into: &context, pal: pal, a: a, T: T)
     drawBackSpots(into: &context, pal: pal, a: a, T: T)
-    drawPhotonRing(into: &context, pal: pal, a: a)
+    drawPhotonRing(into: &context, pal: pal, a: a, T: T)
     drawHorizon(into: &context, pal: pal)
-    if phase == .transcribing { drawPrecessionRing(into: &context, pal: pal, T: T) }
     drawFrontDisk(into: &context, pal: pal, a: a, T: T)
     drawFrontSpots(into: &context, pal: pal, a: a, T: T)
     drawInfall(into: &context, pal: pal, a: a, T: T)
-    if phase == .success { drawJet(into: &context, pal: pal, main: true) }
+    if phase == .transcribing { drawOrbitGlint(into: &context, pal: pal, T: T) }
+    if phase == .success { drawLanding(into: &context, pal: pal, T: T) }
   }
 
   // MARK: Dynamics
 
-  /// How alive the disk is: voice while listening, steady while working.
+  /// How alive the disk is: voice while listening, steady while working,
+  /// one exhale then a contented ember after the words land.
   private var activity: CGFloat {
     switch phase {
     case .listening: return 0.35 + 0.65 * level
-    case .transcribing: return 0.62
-    case .success: return 1.0
+    case .transcribing: return 0.55
+    case .success: return 0.55 + 0.45 * landingPulse
     case .error: return 0.30
     }
+  }
+
+  /// The landing exhale: up within a blink, settled within a second. Calm
+  /// mode trades the swell for a plain fade so nothing moves, only light.
+  private var landingPulse: CGFloat {
+    guard !reduceMotion else { return CGFloat(1 - smoothstep(0.10, 0.70, age)) * 0.6 }
+    return CGFloat(smoothstep(0, 0.10, age) * (1 - smoothstep(0.30, 0.95, age)))
   }
 
   /// Rotation is constant per phase — level drives light, not position, so
@@ -161,8 +169,8 @@ struct BlackHoleContent: View {
     guard !reduceMotion else { return 0 }
     switch phase {
     case .listening: return 1.35
-    case .transcribing: return 2.4
-    case .success: return 3.0
+    case .transcribing: return 2.0
+    case .success: return 1.7
     case .error: return 0.22
     }
   }
@@ -186,12 +194,11 @@ struct BlackHoleContent: View {
   private func doppler(_ theta: Double) -> CGFloat {
     max(0.35, min(1.65, 1 - 0.6 * CGFloat(cos(theta))))
   }
+}
 
-  private var shimmer: CGFloat {
-    reduceMotion ? 0.5 : (sin(time * 5.2) + 1) / 2
-  }
+// MARK: - Layers, back to front
 
-  // MARK: Layers, back to front
+extension BlackHoleContent {
 
   /// A soft pool of night behind the system — the character's own footprint,
   /// like Rover's ambient seat. Without it, additive light has nothing to
@@ -201,17 +208,17 @@ struct BlackHoleContent: View {
     // darkness bleeding outward, not a stage. The disk no longer relies on
     // it (the bands carry normal-blend paint), so it can stay small; a big
     // pool reads as a grey smudge over light content.
-    let rx: CGFloat = 34
+    let rx: CGFloat = 28
     let squash: CGFloat = 0.78
     var pocket = context
-    pocket.translateBy(x: C.x, y: C.y)
+    pocket.translateBy(x: C.x, y: C.y + 1.5)
     pocket.scaleBy(x: 1, y: squash)
     pocket.fill(
       Path(ellipseIn: CGRect(x: -rx, y: -rx, width: rx * 2, height: rx * 2)),
       with: .radialGradient(
         Gradient(stops: [
-          .init(color: Color(red: 0.02, green: 0.03, blue: 0.07).opacity(0.45), location: 0),
-          .init(color: Color(red: 0.03, green: 0.04, blue: 0.09).opacity(0.20), location: 0.55),
+          .init(color: Color(red: 0.02, green: 0.03, blue: 0.07).opacity(0.36), location: 0),
+          .init(color: Color(red: 0.03, green: 0.04, blue: 0.09).opacity(0.14), location: 0.55),
           .init(color: .clear, location: 0.92)
         ]),
         center: .zero, startRadius: 0, endRadius: rx))
@@ -228,16 +235,23 @@ struct BlackHoleContent: View {
         center: C, startRadius: rHole, endRadius: r))
   }
 
-  private var roundCap: StrokeStyle { StrokeStyle(lineWidth: 1, lineCap: .round) }
-
   private func stroke(_ light: inout GraphicsContext, _ path: Path, _ color: Color, _ width: CGFloat) {
     light.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round))
   }
 
+  /// The far side of the disk, lensed into a tight halo — a true circle,
+  /// not a dome; any ellipse-to-dome blend leaves quasi-straight flanks
+  /// that close an almond against the band (the dreaded eye). Both ends
+  /// dip below the disk plane, so the visible halo emerges from behind the
+  /// band's glow at the shadow's flanks and the composition's outer tips
+  /// belong to the band alone.
   private func lensedPoint(_ th: Double, _ T: CGFloat) -> CGPoint {
-    let lensA = rHole * 2.1, lensB = rHole * 1.28
-    let x = lensA * CGFloat(cos(th))
-    let y = -lensB * abs(CGFloat(sin(th))) - 1.5
+    let u = (th - .pi) / .pi  // 0 = left flank … 1 = right flank
+    let dip = 0.5
+    let phi = (.pi - dip) + u * (.pi + 2 * dip)
+    let R = rHole * 1.42 * (1 + 0.06 * CGFloat(abs(cos(phi))))
+    let x = R * CGFloat(cos(phi))
+    let y = R * CGFloat(sin(phi))
     return CGPoint(x: C.x + x * cos(T) - y * sin(T),
                    y: C.y + x * sin(T) + y * cos(T))
   }
@@ -256,34 +270,117 @@ struct BlackHoleContent: View {
     return path
   }
 
-  /// The far side of the disk, lensed over the top of the shadow — the
-  /// Interstellar "hat brim". Painted body first (stacked widths give it
-  /// volume), then a blurred blaze on the approaching end.
+  /// Along-ribbon shading between the two ansae: Doppler blaze on the
+  /// approaching (left) end, a dim birth on the receding end, and both tips
+  /// melting to nothing well before any stroke cap. The dead zones at the
+  /// ends matter doubly: inner orbits are shorter ellipses whose caps land
+  /// around locations 0.14/0.86, and the ramp must already be near zero
+  /// there or the stacked ends scallop like teeth.
+  /// `thinTail` starves the receding half — the outer haze orbits use it so
+  /// the band's right tail stays a slim ribbon instead of an orange smudge.
+  private func ribbonStops(_ color: Color, peak: CGFloat, thinTail: Bool = false) -> Gradient {
+    let tail: CGFloat = thinTail ? 0.40 : 1.0
+    let ramp: [(Double, CGFloat)] = [
+      (0.00, 0.0), (0.10, 0.02 * tail), (0.20, 0.30 * tail), (0.40, 0.58 * tail),
+      (0.62, 0.90), (0.76, 1.0), (0.85, 0.30), (0.92, 0.0), (1.00, 0.0)
+    ]
+    return Gradient(stops: ramp.map { loc, alpha in
+      .init(color: color.opacity(Double(peak * alpha)), location: loc)
+    })
+  }
+
+  private var planeTips: (right: CGPoint, left: CGPoint) {
+    (diskPoint(0, tilt), diskPoint(.pi, tilt))
+  }
+
+  /// The halo's own light: ends buried under the band at the flanks, sides
+  /// strong where light grazes the photon sphere, blaze just left of the
+  /// crown. Locations are spatial (right ansa 0 → left ansa 1); the tight
+  /// halo only spans ~0.30…0.70 of that field.
+  private func archStops(_ color: Color, peak: CGFloat) -> Gradient {
+    // Flank alphas stay high through the overlap zone — the buried tails
+    // land inside the band's brightest paint, which absorbs them.
+    let ramp: [(Double, CGFloat)] = [
+      (0.00, 0.0), (0.27, 0.0), (0.32, 0.30), (0.40, 0.68),
+      (0.50, 0.82), (0.60, 1.0), (0.66, 0.75), (0.70, 0.45),
+      (0.74, 0.0), (1.00, 0.0)
+    ]
+    return Gradient(stops: ramp.map { loc, alpha in
+      .init(color: color.opacity(Double(peak * alpha)), location: loc)
+    })
+  }
+
+  /// The lensed arch. Painted body first so it reads over white, then a
+  /// breath of additive fire on the approaching shoulder.
   private func drawLensedArc(into context: inout GraphicsContext, pal: HolePalette, a: CGFloat, T: CGFloat) {
     let presence = 0.72 + 0.28 * a
-    let whole = arcPath(.pi + 0.05, 2 * .pi - 0.05, T, lensed: true)
-    stroke(&context, whole, pal.deep.opacity(0.30 * presence), 4.6)
-    stroke(&context, whole, pal.mid.opacity(0.48 * presence), 2.8)
-    stroke(&context, whole, pal.hot.opacity(0.60 * presence), 1.2)
+    let tips = planeTips
+    let whole = arcPath(.pi, 2 * .pi, T, lensed: true)
+    struct Pass { let width: CGFloat; let color: Color; let peak: CGFloat }
+    let passes = [
+      Pass(width: 4.4, color: pal.deep, peak: 0.42),
+      Pass(width: 2.7, color: pal.mid, peak: 0.62),
+      Pass(width: 1.3, color: pal.hot, peak: 0.72)
+    ]
+    var body = context
+    body.addFilter(.blur(radius: 0.8))
+    for pass in passes {
+      body.stroke(whole,
+                  with: .linearGradient(archStops(pass.color, peak: pass.peak * presence),
+                                        startPoint: tips.right, endPoint: tips.left),
+                  style: StrokeStyle(lineWidth: pass.width, lineCap: .round))
+    }
 
     var beamed = context
     beamed.blendMode = .plusLighter
-    beamed.addFilter(.blur(radius: 2.4))
-    let bright = arcPath(.pi + 0.15, .pi + 0.62 * .pi, T, lensed: true)
-    beamed.stroke(bright, with: .color(pal.hot.opacity(0.20 + 0.24 * a)),
-                  style: StrokeStyle(lineWidth: 3.0, lineCap: .round))
+    beamed.addFilter(.blur(radius: 2.0))
+    let shoulder = Gradient(stops: [
+      .init(color: .clear, location: 0),
+      .init(color: .clear, location: 0.46),
+      .init(color: pal.hot.opacity(0.07 + 0.09 * a), location: 0.54),
+      .init(color: pal.hot.opacity(0.18 + 0.20 * a), location: 0.62),
+      .init(color: pal.hot.opacity(0.03), location: 0.70),
+      .init(color: .clear, location: 0.76),
+      .init(color: .clear, location: 1)
+    ])
+    beamed.stroke(whole, with: .linearGradient(shoulder, startPoint: tips.right, endPoint: tips.left),
+                  style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
   }
 
-  private func drawPhotonRing(into context: inout GraphicsContext, pal: HolePalette, a: CGFloat) {
-    let r = rHole * 1.20
-    let ring = Path(ellipseIn: CGRect(x: C.x - r, y: C.y - r, width: r * 2, height: r * 2))
-    // A crisp painted ring so the light circle survives any backdrop…
-    context.stroke(ring, with: .color(pal.photon.opacity(0.70)), lineWidth: 0.8)
-    // …and an additive halo that blooms as the disk feeds.
+  /// The light circle. Never a uniform outline: its brightness follows the
+  /// disk plane (beamed left, faint crown), painted in warm mid-tones first
+  /// so it survives white desktops, then bloomed additively for the dark.
+  private func drawPhotonRing(into context: inout GraphicsContext, pal: HolePalette, a: CGFloat, T: CGFloat) {
+    let ring = Path(ellipseIn: CGRect(x: C.x - rRing, y: C.y - rRing,
+                                      width: rRing * 2, height: rRing * 2))
+    let breathe = reduceMotion ? 0 : sin(time * 0.9) * 0.05
+    let base = Angle.radians(Double(T) + breathe)
+    // Conic locations, y-down clockwise from +x: 0 right, 0.25 bottom
+    // (the band crosses there), 0.5 left (beamed), 0.75 crown.
+    func plane(_ c: Color, _ right: CGFloat, _ bottom: CGFloat, _ left: CGFloat, _ crown: CGFloat) -> Gradient {
+      Gradient(stops: [
+        .init(color: c.opacity(right), location: 0),
+        .init(color: c.opacity(bottom), location: 0.25),
+        .init(color: c.opacity(left), location: 0.5),
+        .init(color: c.opacity(crown), location: 0.75),
+        .init(color: c.opacity(right), location: 1)
+      ])
+    }
+    // The bottom quarter goes dark — the front band owns that zone, and a
+    // ring line crossing the band's belly reads as an outline again. The
+    // crown stays near-invisible for the same reason: the ring is light the
+    // disk feeds it, not a circle someone drew.
+    context.stroke(ring,
+                   with: .conicGradient(plane(pal.mid, 0.26, 0.05, 0.50, 0.05), center: C, angle: base),
+                   lineWidth: 1.1)
     var halo = context
     halo.blendMode = .plusLighter
-    halo.addFilter(.blur(radius: 1.8))
-    halo.stroke(ring, with: .color(pal.photon.opacity(0.18 + 0.20 * a)), lineWidth: 1.8)
+    halo.addFilter(.blur(radius: 1.6))
+    let lift = 0.5 + 0.8 * a
+    halo.stroke(ring,
+                with: .conicGradient(plane(pal.photon, 0.22 * lift, 0.05 * lift, 0.40 * lift, 0.06 * lift),
+                                     center: C, angle: base),
+                lineWidth: 2.4)
   }
 
   private func drawHorizon(into context: inout GraphicsContext, pal: HolePalette) {
@@ -291,89 +388,66 @@ struct BlackHoleContent: View {
     let hole = Path(ellipseIn: CGRect(x: C.x - rHole, y: C.y - rHole,
                                       width: rHole * 2, height: rHole * 2))
     context.fill(hole, with: .color(.black))
-    // A whisper of blue-violet where light grazes the edge.
+    // A whisper of color where light grazes the edge.
     var rim = context
     rim.blendMode = .plusLighter
     rim.addFilter(.blur(radius: 1.4))
-    rim.stroke(hole, with: .color(pal.rim.opacity(0.30)), lineWidth: 1.1)
-  }
-
-  /// Transcribing wears an extra thin ring that slowly precesses — the
-  /// "thinking" tell, cool and orbital.
-  private func drawPrecessionRing(into context: inout GraphicsContext, pal: HolePalette, T: CGFloat) {
-    var light = context
-    light.blendMode = .plusLighter
-    let precess = reduceMotion ? 0 : sin(time * 0.7) * 0.10
-    let segments = 30
-    var path = Path()
-    for i in 0...segments {
-      let th = Double(i) / Double(segments) * 2 * .pi
-      let x = diskA * 1.16 * CGFloat(cos(th))
-      let y = diskB * 1.55 * CGFloat(sin(th))
-      let Tp = T + CGFloat(precess)
-      let p = CGPoint(x: C.x + x * cos(Tp) - y * sin(Tp),
-                      y: C.y + x * sin(Tp) + y * cos(Tp))
-      if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
-    }
-    light.stroke(path, with: .color(pal.photon.opacity(0.16 + shimmer * 0.10)), lineWidth: 0.8)
+    rim.stroke(hole, with: .color(pal.rim.opacity(0.22)), lineWidth: 1.0)
   }
 
   private func drawFrontDisk(into context: inout GraphicsContext, pal: HolePalette, a: CGFloat, T: CGFloat) {
-    // Depth cue first: the disk shades the space just under the shadow.
-    var shade = context
-    shade.addFilter(.blur(radius: 2.5))
-    var under = Path()
-    under.move(to: diskPoint(0.25 * .pi, T, radial: 0.42))
-    under.addLine(to: diskPoint(0.75 * .pi, T, radial: 0.42))
-    shade.stroke(under, with: .color(.black.opacity(0.30)), lineWidth: 5)
-
-    let th0 = 0.04 * .pi, th1 = 0.96 * .pi
+    let th0 = 0.02 * .pi, th1 = 0.98 * .pi
     let presence = 0.72 + 0.28 * a  // the disk never fades to wireframe
+    let tips = planeTips
 
-    // Body first, in normal blend: overlapping painted orbits build a
-    // continuous volumetric band — ink that reads over white documents and
-    // dark wallpapers alike. Hot inner edge, deep outer fade. Outer orbits
-    // stop short of the ansae so the tips taper to points instead of
-    // fanning like a spread deck; a hair of blur melts the color steps.
-    struct Orbit { let radial: CGFloat; let width: CGFloat; let color: Color; let alpha: CGFloat }
-    let bands = [
-      Orbit(radial: 0.70, width: 3.6, color: pal.core, alpha: 0.80),
-      Orbit(radial: 0.78, width: 4.2, color: pal.hot, alpha: 0.72),
-      Orbit(radial: 0.86, width: 4.6, color: pal.hot, alpha: 0.55),
-      Orbit(radial: 0.94, width: 5.0, color: pal.mid, alpha: 0.46),
-      Orbit(radial: 1.02, width: 5.2, color: pal.mid, alpha: 0.34),
-      Orbit(radial: 1.10, width: 5.2, color: pal.deep, alpha: 0.24),
-      Orbit(radial: 1.18, width: 5.0, color: pal.deep, alpha: 0.14)
-    ]
+    // Body in normal blend: a dense stack of orbits with geometrically
+    // decaying weight — the falloff from white-hot inner edge to deep outer
+    // haze is continuous, so the band can never split into "crisp line plus
+    // separate glow pancake". The inner orbits cross the shadow's lower
+    // third, embedding the hole in the disk instead of floating above it.
+    let hues: [Color] = [pal.core, pal.hot, pal.hot, pal.mid, pal.mid,
+                         pal.deep, pal.deep, pal.deep, pal.deep]
     var body = context
-    body.addFilter(.blur(radius: 0.9))
-    for band in bands {
-      let taper = Double(band.radial - 0.70) * 0.42
-      stroke(&body, arcPath(th0 + taper, th1 - taper, T, radial: band.radial),
-             band.color.opacity(band.alpha * presence), band.width)
+    body.addFilter(.blur(radius: 1.2))
+    for i in 0..<9 {
+      let radial = 0.70 + 0.05 * CGFloat(i)
+      let alpha = 0.88 * pow(0.80, CGFloat(i))
+      body.stroke(arcPath(th0, th1, T, radial: radial),
+                  with: .linearGradient(ribbonStops(hues[i], peak: alpha * presence, thinTail: i >= 5),
+                                        startPoint: tips.right, endPoint: tips.left),
+                  style: StrokeStyle(lineWidth: i == 0 ? 4.0 : 4.6, lineCap: .round))
     }
 
-    // Doppler, painterly: a blurred shade dims the receding (right) side, a
-    // blurred blaze lifts the approaching side — no seams, just light.
-    var recede = context
-    recede.addFilter(.blur(radius: 3.0))
-    recede.stroke(arcPath(0.07 * .pi, 0.42 * .pi, T, radial: 0.94),
-                  with: .color(.black.opacity(0.20 * presence)),
-                  style: StrokeStyle(lineWidth: 8.5, lineCap: .round))
-
+    // Additive fire, gradient-gated so no cap ever shows: the approaching
+    // shoulder blazes, and the inner rim runs white-hot where it feeds —
+    // attached to the band's painted edge, never a stray hair across the
+    // shadow.
     var light = context
     light.blendMode = .plusLighter
-    var beamed = light
-    beamed.addFilter(.blur(radius: 2.6))
-    beamed.stroke(arcPath(0.52 * .pi, th1, T, radial: 0.94),
-                  with: .color(pal.hot.opacity(0.30 + 0.28 * a)),
-                  style: StrokeStyle(lineWidth: 5.4, lineCap: .round))
-    beamed.stroke(arcPath(0.62 * .pi, 0.92 * .pi, T, radial: 0.84),
-                  with: .color(pal.core.opacity(0.22 + 0.30 * a)),
-                  style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
-    // The inner rim runs white-hot when fed.
-    stroke(&light, arcPath(0.30 * .pi, 0.92 * .pi, T, radial: 0.70),
-           pal.core.opacity(0.20 + 0.35 * a), 1.0)
+    var blaze = light
+    blaze.addFilter(.blur(radius: 2.4))
+    let blazeRamp = Gradient(stops: [
+      .init(color: .clear, location: 0),
+      .init(color: .clear, location: 0.45),
+      .init(color: pal.hot.opacity(0.12 + 0.18 * a), location: 0.68),
+      .init(color: pal.hot.opacity(0.28 + 0.28 * a), location: 0.85),
+      .init(color: pal.hot.opacity(0.08), location: 0.97),
+      .init(color: .clear, location: 1)
+    ])
+    blaze.stroke(arcPath(th0, th1, T, radial: 0.88),
+                 with: .linearGradient(blazeRamp, startPoint: tips.right, endPoint: tips.left),
+                 style: StrokeStyle(lineWidth: 3.8, lineCap: .round))
+    let rimRamp = Gradient(stops: [
+      .init(color: .clear, location: 0),
+      .init(color: pal.core.opacity(0.05), location: 0.35),
+      .init(color: pal.core.opacity(0.10 + 0.14 * a), location: 0.70),
+      .init(color: pal.core.opacity(0.13 + 0.16 * a), location: 0.84),
+      .init(color: .clear, location: 0.92),
+      .init(color: .clear, location: 1)
+    ])
+    light.stroke(arcPath(th0, th1, T, radial: 0.70),
+                 with: .linearGradient(rimRamp, startPoint: tips.right, endPoint: tips.left),
+                 style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
   }
 
   private func spotAngle(_ i: Int) -> Double {
@@ -389,39 +463,42 @@ struct BlackHoleContent: View {
     for i in 0..<3 {
       let th = spotAngle(i).truncatingRemainder(dividingBy: 2 * .pi)
       let norm = th < 0 ? th + 2 * .pi : th
-      guard norm < .pi else { continue }  // back half rides the lensed arc
+      // Front half only, and never the faded tips — a knot past the band's
+      // luminous zone reads as a stray dot floating in space.
+      guard norm > 0.14 * .pi, norm < 0.86 * .pi else { continue }
       let p = diskPoint(norm, T)
       let d = doppler(norm)
       // Beaming brightens the approaching side steeply — receding knots are
       // barely embers (d^2 exaggerates the contrast just past physical).
       let beam = d * d * 0.7
-      let r = (1.7 + level * 1.6) * (0.7 + 0.4 * d)
+      // a² so quiet knots melt into the ember — a lone pinprick on a faint
+      // band reads as a stray dot, not plasma.
+      let glowA = a * a * 1.2
+      let r = (1.5 + level * 1.4) * (0.7 + 0.4 * d)
       light.fill(
-        Path(ellipseIn: CGRect(x: p.x - r * 2.4, y: p.y - r * 2.4, width: r * 4.8, height: r * 4.8)),
+        Path(ellipseIn: CGRect(x: p.x - r * 1.7, y: p.y - r * 1.7, width: r * 3.4, height: r * 3.4)),
         with: .radialGradient(
-          Gradient(colors: [pal.hot.opacity(0.45 * a * beam), .clear]),
-          center: p, startRadius: 0, endRadius: r * 2.4))
+          Gradient(colors: [pal.hot.opacity(0.32 * glowA * beam), .clear]),
+          center: p, startRadius: 0, endRadius: r * 1.7))
       light.fill(Path(ellipseIn: CGRect(x: p.x - r * 0.5, y: p.y - r * 0.5, width: r, height: r)),
-                 with: .color(pal.core.opacity(0.80 * a * beam)))
+                 with: .color(pal.core.opacity(0.75 * glowA * beam)))
     }
   }
 
+  /// Knots on the far side ride the lensed arch itself — the same ribbon
+  /// the paint follows, never a private orbit of their own.
   private func drawBackSpots(into context: inout GraphicsContext, pal: HolePalette, a: CGFloat, T: CGFloat) {
     var light = context
     light.blendMode = .plusLighter
-    let lensA = rHole * 1.55, lensB = rHole * 1.15
     for i in 0..<3 {
       let th = spotAngle(i).truncatingRemainder(dividingBy: 2 * .pi)
       let norm = th < 0 ? th + 2 * .pi : th
       guard norm >= .pi else { continue }
-      let x = lensA * CGFloat(cos(norm))
-      let y = -lensB * abs(CGFloat(sin(norm))) - 1.5
-      let p = CGPoint(x: C.x + x * cos(T) - y * sin(T),
-                      y: C.y + x * sin(T) + y * cos(T))
+      let p = lensedPoint(norm, T)
       let d = doppler(norm)
-      let r = 1.1 + level * 0.8
+      let r = 0.8 + level * 0.4
       light.fill(Path(ellipseIn: CGRect(x: p.x - r * 0.5, y: p.y - r * 0.5, width: r, height: r)),
-                 with: .color(pal.core.opacity(0.55 * a * d)))
+                 with: .color(pal.core.opacity(0.30 * a * a * 1.15 * d)))
     }
   }
 
@@ -434,10 +511,14 @@ struct BlackHoleContent: View {
     let strength = (a - 0.62) * 2.4
     for k in 0..<2 {
       let thS = (reduceMotion ? 1.4 : time * 1.9) + Double(k) * 2.7
-      let from = diskPoint(thS.truncatingRemainder(dividingBy: .pi), T, radial: 0.72)
-      let toTh = thS - 0.7
-      let to = CGPoint(x: C.x + rHole * 1.02 * CGFloat(cos(toTh)),
-                       y: C.y + rHole * 1.02 * CGFloat(sin(toTh)) * 0.6)
+      // Both ends clamp to the front-lower quadrant: wisps feed the ring
+      // where the disk already glows, never scratching across the shadow.
+      let fromTh = 0.15 * .pi + (thS.truncatingRemainder(dividingBy: 0.7 * .pi)
+        + (thS < 0 ? 0.7 * .pi : 0)).truncatingRemainder(dividingBy: 0.7 * .pi)
+      let from = diskPoint(fromTh, T, radial: 0.72)
+      let toTh = fromTh + 0.55
+      let to = CGPoint(x: C.x + rHole * 1.04 * CGFloat(cos(toTh)),
+                       y: C.y + rHole * 1.04 * abs(CGFloat(sin(toTh))) * 0.7)
       // A gentle tangential bow — hot matter spiralling in, not a scribble
       // across the shadow's face.
       let control = CGPoint(x: (from.x + to.x) / 2 + (C.y - from.y) * 0.18,
@@ -447,45 +528,81 @@ struct BlackHoleContent: View {
       wisp.addQuadCurve(to: to, control: control)
       var soft = light
       soft.addFilter(.blur(radius: 1.0))
-      stroke(&soft, wisp, pal.hot.opacity(0.30 * strength), 1.2)
-      stroke(&light, wisp, pal.hot.opacity(0.40 * strength), 0.5)
+      stroke(&soft, wisp, pal.hot.opacity(0.22 * strength), 1.0)
+      stroke(&light, wisp, pal.hot.opacity(0.30 * strength), 0.5)
     }
   }
 
-  /// Success fires the relativistic jet along the spin axis. The counter-jet
-  /// (drawn behind the disk) is shorter and fainter, as observed in nature.
-  private func drawJet(into context: inout GraphicsContext, pal: HolePalette, main: Bool) {
-    let grow = reduceMotion ? 1.0 : smoothstep(0, 0.4, age)
-    guard grow > 0.02 else { return }
+  /// Transcribing's tell: one hot mote orbits the photon ring while the
+  /// cooled disk waits — thinking, not flaring.
+  private func drawOrbitGlint(into context: inout GraphicsContext, pal: HolePalette, T: CGFloat) {
+    let ring = Path(ellipseIn: CGRect(x: C.x - rRing, y: C.y - rRing,
+                                      width: rRing * 2, height: rRing * 2))
     var light = context
     light.blendMode = .plusLighter
-    let len: CGFloat = (main ? 46 : 16) * CGFloat(grow)
-    let dir: CGFloat = main ? -1 : 1
-    let baseR: CGFloat = main ? 3.2 : 1.8
-    let tip = CGPoint(x: C.x, y: C.y + dir * (rHole + len))
-
-    // The beam launches from the pole, not across the shadow's face.
-    var beam = Path()
-    beam.move(to: CGPoint(x: C.x - baseR, y: C.y + dir * rHole * 0.95))
-    beam.addLine(to: CGPoint(x: C.x - 0.5, y: tip.y))
-    beam.addLine(to: CGPoint(x: C.x + 0.5, y: tip.y))
-    beam.addLine(to: CGPoint(x: C.x + baseR, y: C.y + dir * rHole * 0.95))
-    beam.closeSubpath()
-
-    var halo = light
-    halo.addFilter(.blur(radius: 3.2))
-    halo.fill(beam, with: .color(pal.mid.opacity(main ? 0.45 : 0.24)))
-    light.fill(beam, with: .color(pal.core.opacity(main ? 0.75 : 0.30)))
-
-    if main {
-      // A bright knot rides out along the beam as it grows.
-      let knotY = C.y - rHole - len * CGFloat(reduceMotion ? 0.65 : grow) * 0.85
-      let knot = CGPoint(x: C.x, y: knotY)
-      light.fill(
-        Path(ellipseIn: CGRect(x: knot.x - 5, y: knot.y - 5, width: 10, height: 10)),
-        with: .radialGradient(Gradient(colors: [pal.core.opacity(0.9), .clear]),
-                              center: knot, startRadius: 0, endRadius: 5))
+    guard !reduceMotion else {  // calm mode: a steadier ring, nothing orbits
+      light.addFilter(.blur(radius: 1.8))
+      light.stroke(ring, with: .color(pal.photon.opacity(0.14)), lineWidth: 2.0)
+      return
     }
+    let head = time * (2 * .pi / 1.5)
+    // The trail lives just behind the seam (locations → 1), because the
+    // conic sweep and the head both run clockwise.
+    let trail = Gradient(stops: [
+      .init(color: pal.photon.opacity(0.50), location: 0),
+      .init(color: .clear, location: 0.05),
+      .init(color: .clear, location: 0.72),
+      .init(color: pal.photon.opacity(0.07), location: 0.85),
+      .init(color: pal.photon.opacity(0.26), location: 0.96),
+      .init(color: pal.photon.opacity(0.50), location: 1)
+    ])
+    light.stroke(ring, with: .conicGradient(trail, center: C, angle: .radians(head)), lineWidth: 1.7)
+    let hp = CGPoint(x: C.x + rRing * CGFloat(cos(head)), y: C.y + rRing * CGFloat(sin(head)))
+    light.fill(Path(ellipseIn: CGRect(x: hp.x - 3, y: hp.y - 3, width: 6, height: 6)),
+               with: .radialGradient(Gradient(colors: [pal.core.opacity(0.85), .clear]),
+                                     center: hp, startRadius: 0, endRadius: 3))
+  }
+
+  /// Landing: the ring exhales once — a champagne bloom and a single glint
+  /// lap — then the system settles to a contented ember. No fireworks, no
+  /// geometry the physics didn't already own.
+  private func drawLanding(into context: inout GraphicsContext, pal: HolePalette, T: CGFloat) {
+    let pulse = landingPulse
+    let ring = Path(ellipseIn: CGRect(x: C.x - rRing, y: C.y - rRing,
+                                      width: rRing * 2, height: rRing * 2))
+    var light = context
+    light.blendMode = .plusLighter
+
+    if pulse > 0.01 {
+      var soft = light
+      soft.addFilter(.blur(radius: 2.2))
+      soft.stroke(ring, with: .color(pal.photon.opacity(0.42 * pulse)), lineWidth: 3.2)
+      let r: CGFloat = 40
+      light.fill(
+        Path(ellipseIn: CGRect(x: C.x - r, y: C.y - r, width: r * 2, height: r * 2)),
+        with: .radialGradient(Gradient(colors: [pal.hot.opacity(0.10 * pulse), .clear]),
+                              center: C, startRadius: rHole, endRadius: r))
+    }
+
+    guard !reduceMotion else { return }
+    let lapT = min(1.0, age / 0.8)
+    guard lapT < 1 else { return }
+    let ease = 1 - pow(1 - lapT, 3)
+    let headRad = Double(T) + .pi + ease * 2 * .pi  // departs the beamed side
+    let headFade = 1 - smoothstep(0.85, 1.0, lapT)
+    let trail = Gradient(stops: [
+      .init(color: pal.photon.opacity(0.80 * headFade), location: 0),
+      .init(color: .clear, location: 0.06),
+      .init(color: .clear, location: 0.74),
+      .init(color: pal.photon.opacity(0.10 * headFade), location: 0.86),
+      .init(color: pal.photon.opacity(0.40 * headFade), location: 0.96),
+      .init(color: pal.photon.opacity(0.80 * headFade), location: 1)
+    ])
+    light.stroke(ring, with: .conicGradient(trail, center: C, angle: .radians(headRad)), lineWidth: 1.9)
+    let hp = CGPoint(x: C.x + rRing * CGFloat(cos(headRad)), y: C.y + rRing * CGFloat(sin(headRad)))
+    light.fill(Path(ellipseIn: CGRect(x: hp.x - 3.5, y: hp.y - 3.5, width: 7, height: 7)),
+               with: .radialGradient(Gradient(colors: [pal.core.opacity(0.90 * headFade), .clear]),
+                                     center: hp, startRadius: 0, endRadius: 3.5))
   }
 
   private func smoothstep(_ a: Double, _ b: Double, _ x: Double) -> Double {

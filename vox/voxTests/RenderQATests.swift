@@ -53,20 +53,26 @@ final class RenderQATests: XCTestCase {
     let level: CGFloat
     let time: TimeInterval
     let name: String
+    var age: TimeInterval = 0.8
   }
 
   func testRenderBlackHolePhases() throws {
+    // Success is a timeline (bloom → glint lap → settled ember), so it gets
+    // sampled at three ages instead of one pose.
     let cases = [
       RenderCase(phase: .listening, level: 0.85, time: 3.7, name: "bh-listening-loud"),
       RenderCase(phase: .listening, level: 0.10, time: 1.2, name: "bh-listening-quiet"),
       RenderCase(phase: .transcribing, level: 0, time: 2.3, name: "bh-transcribing"),
-      RenderCase(phase: .success, level: 0, time: 5.0, name: "bh-success"),
+      RenderCase(phase: .transcribing, level: 0, time: 3.05, name: "bh-transcribing-b"),
+      RenderCase(phase: .success, level: 0, time: 5.0, name: "bh-success-bloom", age: 0.16),
+      RenderCase(phase: .success, level: 0, time: 5.3, name: "bh-success-lap", age: 0.45),
+      RenderCase(phase: .success, level: 0, time: 6.5, name: "bh-success-settled", age: 1.6),
       RenderCase(phase: .error, level: 0, time: 1.8, name: "bh-error")
     ]
     for item in cases {
       let (phase, level, t, name) = (item.phase, item.level, item.time, item.name)
       let content = BlackHoleContent(
-        time: t, level: level, phase: phase, age: 0.8, reduceMotion: false, scale: 2)
+        time: t, level: level, phase: phase, age: item.age, reduceMotion: false, scale: 2)
       let size = CGSize(width: BlackHoleContent.designSize.width * 2,
                         height: BlackHoleContent.designSize.height * 2)
       try write(snapshot(content, size: size, dark: true), name + "-dark")
@@ -161,8 +167,11 @@ final class RenderQATests: XCTestCase {
     view.apply(samples: samples, phase: .listening)
     try write(layerSnapshot(view, dark: true), "constellation-listening-dark")
     try write(layerSnapshot(view, dark: false), "constellation-listening-light")
+    view.apply(samples: [], phase: .transcribing)
+    try write(layerSnapshot(view, dark: true), "constellation-transcribing-dark")
     view.apply(samples: [], phase: .success)
     try write(layerSnapshot(view, dark: true), "constellation-success-dark")
+    try write(layerSnapshot(view, dark: false), "constellation-success-light")
     view.apply(samples: [], phase: .error)
     try write(layerSnapshot(view, dark: false), "constellation-error-light")
   }
@@ -177,6 +186,11 @@ final class RenderQATests: XCTestCase {
     for _ in 0..<10 { view.apply(samples: loud, phase: .listening) }
     try write(layerSnapshot(view, dark: true), "fireflies-listening-dark")
     try write(layerSnapshot(view, dark: false), "fireflies-listening-light")
+    view.apply(samples: [], phase: .transcribing)
+    try write(layerSnapshot(view, dark: true), "fireflies-transcribing-dark")
+    view.apply(samples: [], phase: .success)
+    try write(layerSnapshot(view, dark: true), "fireflies-success-dark")
+    try write(layerSnapshot(view, dark: false), "fireflies-success-light")
     view.apply(samples: [], phase: .error)
     try write(layerSnapshot(view, dark: true), "fireflies-error-dark")
   }
