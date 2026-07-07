@@ -98,21 +98,22 @@ struct BlackHoleContent: View {
 
   /// The box the object is authored against — snug around the visual mass so
   /// the caption chip sits close beneath the disk.
-  static let characterSize = CGSize(width: 150, height: 112)
+  static let characterSize = CGSize(width: 172, height: 128)
   /// Empty space below so the glow can fade out and the caption chip can
   /// tuck up under the object (mirrors Rover's shadow headroom).
   static let glowHeadroom: CGFloat = 16
   static let designSize = CGSize(width: characterSize.width,
                                  height: characterSize.height + glowHeadroom)
 
-  // Geometry of the system, in design space. Sized to fill the stage —
-  // the figure should command its box, not float in it (user: "make it
-  // bigger, more prominent"). Luminous tips still clear the canvas edges.
-  private var C: CGPoint { CGPoint(x: 75, y: 62) }
-  private let rHole: CGFloat = 18.3
-  private let rRing: CGFloat = 18.3 * 1.13
-  private let diskA: CGFloat = 63.5
-  private let diskB: CGFloat = 17.1
+  // Geometry of the system, in design space. Grown twice by user direction —
+  // the figure should command its box, not float in it ("make it bigger —
+  // more wow"). The canvas grew with it, so luminous tips still clear the
+  // edges with the same margins as before.
+  private var C: CGPoint { CGPoint(x: 86, y: 71) }
+  private let rHole: CGFloat = 21.0
+  private let rRing: CGFloat = 21.0 * 1.13
+  private let diskA: CGFloat = 73.0
+  private let diskB: CGFloat = 19.6
 
   var body: some View {
     Canvas { context, size in
@@ -178,8 +179,12 @@ struct BlackHoleContent: View {
   }
 
   private var tilt: CGFloat {
+    // Lense–Thirring nod: the whole system precesses a fraction of a degree
+    // over the better part of a minute — alive, never restless. Error keeps
+    // its own faster distress wobble on top.
+    let precession: CGFloat = reduceMotion ? 0 : sin(time * 0.11) * 0.012
     let wobble: CGFloat = (phase == .error && !reduceMotion) ? sin(time * 0.8) * 0.06 : 0
-    return -0.14 + wobble
+    return -0.14 + precession + wobble
   }
 
   /// Point on the disk ellipse; θ = 0 is the right ansa, sin θ > 0 is the
@@ -210,10 +215,10 @@ extension BlackHoleContent {
     // darkness bleeding outward, not a stage. The disk no longer relies on
     // it (the bands carry normal-blend paint), so it can stay small; a big
     // pool reads as a grey smudge over light content.
-    let rx: CGFloat = 33
+    let rx: CGFloat = 38
     let squash: CGFloat = 0.78
     var pocket = context
-    pocket.translateBy(x: C.x, y: C.y + 1.5)
+    pocket.translateBy(x: C.x, y: C.y + 1.7)
     pocket.scaleBy(x: 1, y: squash)
     pocket.fill(
       Path(ellipseIn: CGRect(x: -rx, y: -rx, width: rx * 2, height: rx * 2)),
@@ -229,7 +234,7 @@ extension BlackHoleContent {
   private func drawCorona(into context: inout GraphicsContext, pal: HolePalette, a: CGFloat) {
     var glow = context
     glow.blendMode = .plusLighter
-    let r: CGFloat = 68 + a * 8
+    let r: CGFloat = 78 + a * 9
     glow.fill(
       Path(ellipseIn: CGRect(x: C.x - r, y: C.y - r, width: r * 2, height: r * 2)),
       with: .radialGradient(
@@ -450,13 +455,62 @@ extension BlackHoleContent {
     light.stroke(arcPath(th0, th1, T, radial: 0.70),
                  with: .linearGradient(rimRamp, startPoint: tips.right, endPoint: tips.left),
                  style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
+
+    // Accretion heat: a loud feed drives the inner edge past white toward
+    // blue — hotter really is bluer, and it's the one color the palette
+    // itself doesn't own. level² keeps it a loud-moments-only event.
+    if phase == .listening && level > 0.05 {
+      let heatA = Double(level * level)
+      let heat = Gradient(stops: [
+        .init(color: .clear, location: 0),
+        .init(color: Color(red: 0.82, green: 0.90, blue: 1.0).opacity(0.05 + 0.20 * heatA), location: 0.60),
+        .init(color: Color(red: 0.88, green: 0.94, blue: 1.0).opacity(0.10 + 0.26 * heatA), location: 0.82),
+        .init(color: .clear, location: 0.93),
+        .init(color: .clear, location: 1)
+      ])
+      light.stroke(arcPath(th0, th1, T, radial: 0.72),
+                   with: .linearGradient(heat, startPoint: tips.right, endPoint: tips.left),
+                   style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+    }
+  }
+
+  /// Each knot owns an orbit inside the band, and Kepler sets its pace —
+  /// v ∝ r^(−3/2), so the innermost knot laps visibly faster than the
+  /// outermost. Differential rotation is what makes a disk read as fluid.
+  private var knotRadials: [CGFloat] { [0.74, 0.85, 0.96] }
+
+  /// Where a disk point sits along the tip-to-tip chord (0 = receding right
+  /// ansa, 1 = beamed left ansa) — the same field every ribbon gradient
+  /// shades against.
+  private func chordLocation(_ theta: Double, _ T: CGFloat, radial: CGFloat) -> CGFloat {
+    let p = diskPoint(theta, T, radial: radial)
+    let tips = planeTips
+    let dx = tips.left.x - tips.right.x, dy = tips.left.y - tips.right.y
+    let len2 = dx * dx + dy * dy
+    guard len2 > 0 else { return 0 }
+    return max(0, min(1, ((p.x - tips.right.x) * dx + (p.y - tips.right.y) * dy) / len2))
+  }
+
+  /// The band's own along-ribbon luminance at a chord location — mirrors
+  /// `ribbonStops`. Knots may never outshine the paint they ride: Doppler
+  /// beaming peaks exactly where the left tip melts, and an unchecked knot
+  /// there parks a bright pearl on dying haze.
+  private func ribbonLuminance(_ loc: CGFloat) -> CGFloat {
+    let ramp: [(CGFloat, CGFloat)] = [
+      (0, 0), (0.10, 0.02), (0.20, 0.30), (0.40, 0.58),
+      (0.62, 0.90), (0.76, 1.0), (0.85, 0.30), (0.92, 0), (1, 0)
+    ]
+    for i in 1..<ramp.count where loc <= ramp[i].0 {
+      let (l0, a0) = ramp[i - 1], (l1, a1) = ramp[i]
+      return a0 + (a1 - a0) * ((loc - l0) / max(0.0001, l1 - l0))
+    }
+    return 0
   }
 
   private func spotAngle(_ i: Int) -> Double {
     guard !reduceMotion else { return [0.8, 2.9, 4.9][i] }
-    let speeds: [Double] = [1.0, 0.82, 1.18]
     let offsets: [Double] = [0, 2.4, 4.4]
-    return time * omega * speeds[i] + offsets[i]
+    return time * omega * pow(Double(knotRadials[i]), -1.5) + offsets[i]
   }
 
   private func drawFrontSpots(into context: inout GraphicsContext, pal: HolePalette, a: CGFloat, T: CGFloat) {
@@ -468,20 +522,39 @@ extension BlackHoleContent {
       // Front half only, and never the faded tips — a knot past the band's
       // luminous zone reads as a stray dot floating in space.
       guard norm > 0.14 * .pi, norm < 0.86 * .pi else { continue }
-      let p = diskPoint(norm, T)
+      let radial = knotRadials[i]
+      let p = diskPoint(norm, T, radial: radial)
       let d = doppler(norm)
       // Beaming brightens the approaching side steeply — receding knots are
       // barely embers (d^2 exaggerates the contrast just past physical).
       let beam = d * d * 0.7
       // a² so quiet knots melt into the ember — a lone pinprick on a faint
-      // band reads as a stray dot, not plasma.
-      let glowA = a * a * 1.2
-      let r = (1.5 + level * 1.4) * (0.7 + 0.4 * d)
-      light.fill(
-        Path(ellipseIn: CGRect(x: p.x - r * 1.7, y: p.y - r * 1.7, width: r * 3.4, height: r * 3.4)),
-        with: .radialGradient(
-          Gradient(colors: [pal.hot.opacity(0.32 * glowA * beam), .clear]),
-          center: p, startRadius: 0, endRadius: r * 1.7))
+      // band reads as a stray dot, not plasma. Ribbon luminance keeps a knot
+      // from outshining its paint, and the hard melt window kills it before
+      // the beamed tip entirely — d² beaming peaks exactly there and would
+      // otherwise buy the pearl back. Both fades double as pop-free entry
+      // and exit at 60 fps.
+      let loc = chordLocation(norm, T, radial: radial)
+      let melt = CGFloat((1 - smoothstep(0.76, 0.84, Double(loc))) * smoothstep(0.05, 0.18, Double(loc)))
+      let glowA = a * a * 1.2 * ribbonLuminance(loc) * melt
+      // Orbital shear smears each knot along its own orbit — plasma caught
+      // in the flow, never a firefly. The streak rides the same parametric
+      // curve as the paint and melts to nothing at both ends.
+      let dth = 0.11 + 0.10 * Double(level)
+      let streak = arcPath(norm - dth, norm + dth, T, radial: radial)
+      let streakGrad = Gradient(stops: [
+        .init(color: .clear, location: 0),
+        .init(color: pal.hot.opacity(0.40 * glowA * beam), location: 0.5),
+        .init(color: .clear, location: 1)
+      ])
+      var soft = light
+      soft.addFilter(.blur(radius: 1.2))
+      soft.stroke(streak,
+                  with: .linearGradient(streakGrad,
+                                        startPoint: diskPoint(norm - dth, T, radial: radial),
+                                        endPoint: diskPoint(norm + dth, T, radial: radial)),
+                  style: StrokeStyle(lineWidth: 2.6 + level * 1.2, lineCap: .round))
+      let r = (1.4 + level * 1.2) * (0.7 + 0.4 * d)
       light.fill(Path(ellipseIn: CGRect(x: p.x - r * 0.5, y: p.y - r * 0.5, width: r, height: r)),
                  with: .color(pal.core.opacity(0.75 * glowA * beam)))
     }
@@ -511,14 +584,14 @@ extension BlackHoleContent {
     var light = context
     light.blendMode = .plusLighter
     let strength = (a - 0.62) * 2.4
-    for k in 0..<2 {
-      let thS = (reduceMotion ? 1.4 : time * 1.9) + Double(k) * 2.7
+    for k in 0..<3 {
+      let thS = (reduceMotion ? 1.4 : time * 1.9) + Double(k) * 2.1
       // Both ends clamp to the front-lower quadrant: wisps feed the ring
       // where the disk already glows, never scratching across the shadow.
       let fromTh = 0.15 * .pi + (thS.truncatingRemainder(dividingBy: 0.7 * .pi)
         + (thS < 0 ? 0.7 * .pi : 0)).truncatingRemainder(dividingBy: 0.7 * .pi)
       let from = diskPoint(fromTh, T, radial: 0.72)
-      let toTh = fromTh + 0.55
+      let toTh = fromTh + 0.65
       let to = CGPoint(x: C.x + rHole * 1.04 * CGFloat(cos(toTh)),
                        y: C.y + rHole * 1.04 * abs(CGFloat(sin(toTh))) * 0.7)
       // A gentle tangential bow — hot matter spiralling in, not a scribble
@@ -579,7 +652,7 @@ extension BlackHoleContent {
       var soft = light
       soft.addFilter(.blur(radius: 2.2))
       soft.stroke(ring, with: .color(pal.photon.opacity(0.42 * pulse)), lineWidth: 3.2)
-      let r: CGFloat = 46
+      let r: CGFloat = 53
       light.fill(
         Path(ellipseIn: CGRect(x: C.x - r, y: C.y - r, width: r * 2, height: r * 2)),
         with: .radialGradient(Gradient(colors: [pal.hot.opacity(0.10 * pulse), .clear]),
