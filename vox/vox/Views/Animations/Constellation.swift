@@ -8,179 +8,27 @@ import SwiftUI
 
 // MARK: - Constellation Scribe
 //
-// Every voice onset ignites a star; each star links to its nearest neighbor,
-// so an utterance literally draws that night's constellation. Transcribing
-// sends a comet retracing the figure; success closes the loop in gold; error
-// dims the sky to embers. All motion is Core Animation — pop-ins, strokeEnd
-// line draws, and the comet run on the render server.
+// Every recording is granted one of the real constellations (see
+// ConstellationCharts.swift). Each voice onset kindles the figure's next
+// star — in an authored order, so the figure grows connectedly, the way a
+// hand would draw it — and the chart lines follow once both of their stars
+// burn. Finish the figure and your remaining words become meteors.
+// Transcribing sends a comet retracing what you drew; success completes
+// whatever you left unfinished, turns the figure gold, and signs it with
+// the constellation's name; error dims the sky to embers. All motion is
+// Core Animation — pop-ins, strokeEnd line draws, comet and meteors run on
+// the render server.
 //
-// The map itself lives in `ConstellationField` (a session-scoped model), not
-// in the view: SwiftUI swaps the indicator view at every phase change, and
-// the constellation must survive listening → transcribing → success.
-
-private struct SeededRNG: RandomNumberGenerator {
-  private var state: UInt64
-  init(seed: UInt64) { state = seed == 0 ? 0x9E3779B97F4A7C15 : seed }
-  mutating func next() -> UInt64 {
-    state = state &+ 0x9E3779B97F4A7C15
-    var z = state
-    z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
-    z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
-    return z ^ (z >> 31)
-  }
-}
-
-// MARK: Pure layout + onset rules (testable)
-
-enum ConstellationRules {
-  /// Stars keep at least this fraction of the smaller canvas side apart.
-  static let minSeparation: CGFloat = 0.13
-  static let maxStars = 24
-  /// A star ignites on a rising envelope crossing, at most ~3.5/s.
-  static let igniteThreshold: CGFloat = 0.30
-  static let releaseThreshold: CGFloat = 0.22
-  static let refractory: TimeInterval = 0.28
-
-  /// Place a new star in unit space, far from its siblings: rejection-sample
-  /// a handful of candidates and keep the one that lands farthest from the
-  /// existing sky. Deterministic per seed.
-  static func place(existing: [CGPoint], rng: inout some RandomNumberGenerator) -> CGPoint {
-    var best = CGPoint(x: CGFloat.random(in: 0.10...0.90, using: &rng),
-                       y: CGFloat.random(in: 0.12...0.88, using: &rng))
-    var bestDist: CGFloat = -1
-    for _ in 0..<12 {
-      let p = CGPoint(x: CGFloat.random(in: 0.10...0.90, using: &rng),
-                      y: CGFloat.random(in: 0.12...0.88, using: &rng))
-      let d = existing.map { hypot($0.x - p.x, $0.y - p.y) }.min() ?? 10
-      if d > bestDist { bestDist = d; best = p }
-      if d >= minSeparation * 2 { break }
-    }
-    return best
-  }
-
-  /// A new star links to its nearest neighbor; every fourth star also joins
-  /// its second-nearest, giving the figure closed shapes instead of a bare
-  /// tree.
-  static func linkTargets(newIndex: Int, points: [CGPoint]) -> [Int] {
-    guard newIndex > 0 else { return [] }
-    let p = points[newIndex]
-    let ranked = (0..<newIndex).sorted {
-      hypot(points[$0].x - p.x, points[$0].y - p.y) < hypot(points[$1].x - p.x, points[$1].y - p.y)
-    }
-    var targets = [ranked[0]]
-    if newIndex % 4 == 0 && ranked.count > 1 { targets.append(ranked[1]) }
-    return targets
-  }
-}
-
-/// Rising-edge onset detector with a refractory period, so syllables ignite
-/// stars but a sustained tone doesn't strobe the sky.
-struct OnsetGate {
-  private var envelope: CGFloat = 0
-  private var armed = true
-  private var lastFire: TimeInterval = -10
-
-  mutating func feed(level: CGFloat, time: TimeInterval) -> Bool {
-    let lv = max(0, min(1, level))
-    // Release must outrun speech's inter-word gaps (~0.3 s at 20 Hz), or the
-    // gate never re-arms and a whole phrase ignites a single star.
-    envelope += (lv - envelope) * (lv > envelope ? 0.55 : 0.30)
-    if envelope < ConstellationRules.releaseThreshold { armed = true }
-    guard armed,
-          envelope >= ConstellationRules.igniteThreshold,
-          time - lastFire >= ConstellationRules.refractory
-    else { return false }
-    armed = false
-    lastFire = time
-    return true
-  }
-}
-
-// MARK: Session model
-
-/// The utterance's sky. Star positions are unit-space so any view size or
-/// indicator scale renders the same figure.
-final class ConstellationField {
-  static let shared = ConstellationField()
-
-  struct Link: Equatable { let from: Int; let to: Int }
-
-  private(set) var stars: [CGPoint] = []
-  private(set) var links: [Link] = []
-  private(set) var closedLoop = false
-  var lastPhase: IndicatorPhase?
-
-  private var rng: any RandomNumberGenerator = SeededRNG(seed: 0xC0FFEE)
-  private var gate = OnsetGate()
-  private var lastSampleTime: TimeInterval = -1
-
-  /// A fresh sky for a fresh recording; seeded by the wall clock so every
-  /// utterance draws a different figure.
-  func beginSession() {
-    stars = []
-    links = []
-    closedLoop = false
-    gate = OnsetGate()
-    lastSampleTime = -1
-    rng = SeededRNG(seed: UInt64(Date().timeIntervalSince1970 * 1000))
-  }
-
-  /// Feeds unseen samples through the onset gate; returns indices of stars
-  /// ignited by this batch.
-  func ingest(_ samples: [AudioSample]) -> [Int] {
-    var ignited: [Int] = []
-    for sample in samples where sample.time > lastSampleTime {
-      lastSampleTime = sample.time
-      guard gate.feed(level: CGFloat(sample.level), time: sample.time),
-            stars.count < ConstellationRules.maxStars else { continue }
-      stars.append(ConstellationRules.place(existing: stars, rng: &rng))
-      let index = stars.count - 1
-      for target in ConstellationRules.linkTargets(newIndex: index, points: stars) {
-        links.append(Link(from: index, to: target))
-      }
-      ignited.append(index)
-    }
-    return ignited
-  }
-
-  /// Success seals the figure: the farthest-apart unlinked pair joins —
-  /// preferring a seam that doesn't graze a third star, because a closing
-  /// line through someone's halo reads as a mistake, not a figure.
-  func closeLoop() -> Link? {
-    guard !closedLoop, stars.count >= 3 else { return nil }
-    closedLoop = true
-    var best: (Link, CGFloat) = (Link(from: 0, to: stars.count - 1), -1)
-    var bestClean: (Link, CGFloat)?
-    for i in stars.indices {
-      for j in stars.indices where j > i && !links.contains(Link(from: j, to: i)) && !links.contains(Link(from: i, to: j)) {
-        let d = hypot(stars[i].x - stars[j].x, stars[i].y - stars[j].y)
-        if d > best.1 { best = (Link(from: i, to: j), d) }
-        let clean = stars.indices.allSatisfy { k in
-          k == i || k == j || Self.pointToSegment(stars[k], stars[i], stars[j]) > 0.07
-        }
-        if clean, d > (bestClean?.1 ?? -1) { bestClean = (Link(from: i, to: j), d) }
-      }
-    }
-    let choice = bestClean ?? best
-    links.append(choice.0)
-    return choice.0
-  }
-
-  private static func pointToSegment(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
-    let ab = CGPoint(x: b.x - a.x, y: b.y - a.y)
-    let len2 = ab.x * ab.x + ab.y * ab.y
-    guard len2 > 0 else { return hypot(p.x - a.x, p.y - a.y) }
-    let t = max(0, min(1, ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2))
-    return hypot(p.x - (a.x + t * ab.x), p.y - (a.y + t * ab.y))
-  }
-}
+// The sky itself lives in `ConstellationField` (a session-scoped model),
+// not in the view: SwiftUI swaps the indicator view at every phase change,
+// and the constellation must survive listening → transcribing → success.
 
 // MARK: - Star sprites
 
 /// Pre-rendered starlight: ink seat → halo → hot core, plus a whisper of a
 /// diffraction cross on the primaries. CALayer discs with borders read as
 /// buttons and layer shadows never read as light — a painted sprite does.
-private enum StarTier { case primary, secondary, minor }
+private enum StarTier { case primary, secondary, minor, field }
 
 private struct StarLook {
   let core: NSColor; let halo: NSColor; let ink: NSColor
@@ -191,6 +39,7 @@ private func starSpriteRadius(_ tier: StarTier) -> CGFloat {
   case .primary: return 11
   case .secondary: return 8
   case .minor: return 6.5
+  case .field: return 4.5
   }
 }
 
@@ -237,25 +86,66 @@ private func starSprite(tier: StarTier, look: StarLook) -> CGImage? {
   return ctx.makeImage()
 }
 
+/// A meteor streak, head at +x: a hot core with an ink-seated tail that
+/// melts to nothing — the layer rotates to fly along its lane.
+private func meteorSprite(look: StarLook) -> CGImage? {
+  let W: CGFloat = 42, H: CGFloat = 10
+  guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+        let ctx = CGContext(data: nil, width: Int(W * 2), height: Int(H * 2), bitsPerComponent: 8,
+                            bytesPerRow: 0, space: space,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+  else { return nil }
+  ctx.scaleBy(x: 2, y: 2)
+  let head = CGPoint(x: W - H / 2, y: H / 2)
+  // Tail: ink seat then light, both melting toward the origin.
+  func tail(_ color: NSColor, _ peak: CGFloat, width: CGFloat) {
+    let colors = [color.withAlphaComponent(0).cgColor,
+                  color.withAlphaComponent(peak * 0.35).cgColor,
+                  color.withAlphaComponent(peak).cgColor] as CFArray
+    var locs: [CGFloat] = [0, 0.55, 1]
+    guard let grad = CGGradient(colorsSpace: space, colors: colors, locations: &locs) else { return }
+    ctx.saveGState()
+    ctx.clip(to: CGRect(x: 2, y: H / 2 - width / 2, width: W - H / 2 - 2, height: width))
+    ctx.drawLinearGradient(grad, start: CGPoint(x: 2, y: H / 2), end: head, options: [])
+    ctx.restoreGState()
+  }
+  tail(look.ink, 0.42, width: 2.6)
+  tail(look.halo, 0.85, width: 1.6)
+  func radial(_ color: NSColor, _ stops: [(CGFloat, CGFloat)], radius: CGFloat) {
+    let colors = stops.map { color.withAlphaComponent($0.1).cgColor } as CFArray
+    var locs = stops.map { $0.0 }
+    guard let grad = CGGradient(colorsSpace: space, colors: colors, locations: &locs) else { return }
+    ctx.drawRadialGradient(grad, startCenter: head, startRadius: 0,
+                           endCenter: head, endRadius: radius, options: [])
+  }
+  radial(look.ink, [(0, 0.40), (0.6, 0.22), (1, 0)], radius: 4.6)
+  radial(look.halo, [(0, 0.75), (0.4, 0.35), (1, 0)], radius: 4.2)
+  radial(look.core, [(0, 1.0), (0.5, 0.8), (1, 0)], radius: 1.8)
+  return ctx.makeImage()
+}
+
 // MARK: - Layer view
 
 final class ConstellationView: NSView {
-  private var starLayers: [CALayer] = []
-  private var linkLayers: [CAShapeLayer] = []
-  private var underLayers: [CAShapeLayer] = []
-  private var comet: CALayer?
-  private var cometTrailer: CALayer?
-  private var phase: IndicatorPhase = .listening
-  private var built = false
-  private var spriteCache: [String: CGImage] = [:]
+  fileprivate var starLayers: [Int: CALayer] = [:]   // keyed by chart index
+  fileprivate var fieldLayers: [CALayer] = []
+  fileprivate var linkLayers: [CAShapeLayer] = []
+  fileprivate var underLayers: [CAShapeLayer] = []
+  fileprivate var comet: CALayer?
+  fileprivate var cometTrailer: CALayer?
+  fileprivate var nameLayer: CATextLayer?
+  fileprivate var phase: IndicatorPhase = .listening
+  fileprivate var built = false
+  fileprivate var spriteCache: [String: CGImage] = [:]
+  fileprivate var meteorRNG = SeededRNG(seed: UInt64(Date().timeIntervalSince1970 * 977))
   var reduceMotion = false
 
   /// Shared media-time epoch (same trick as the fireflies): twinkle phases
   /// are functions of absolute time, so the view swap at each phase change
   /// can't make the whole sky blink in unison.
-  private static let choreographyEpoch: CFTimeInterval = CACurrentMediaTime()
+  fileprivate static let choreographyEpoch: CFTimeInterval = CACurrentMediaTime()
 
-  private let field = ConstellationField.shared
+  fileprivate let field = ConstellationField.shared
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -269,39 +159,59 @@ final class ConstellationView: NSView {
     rebuild(animated: false)
   }
 
-  private func point(_ unit: CGPoint) -> CGPoint {
-    CGPoint(x: unit.x * bounds.width, y: (1 - unit.y) * bounds.height)
+  fileprivate func point(_ unit: CGPoint) -> CGPoint {
+    // Charts author y up, and so does this layer tree (AppKit, unflipped) —
+    // no inversion, or every figure hangs upside down.
+    CGPoint(x: unit.x * bounds.width, y: unit.y * bounds.height)
   }
 
-  private func tier(_ index: Int) -> StarTier {
-    index % 5 == 0 ? .primary : (index % 3 == 1 ? .minor : .secondary)
+  fileprivate func chartPoint(_ index: Int) -> CGPoint {
+    point(CGPoint(x: field.chart.stars[index].x, y: field.chart.stars[index].y))
   }
 
-  private func sprite(_ tier: StarTier) -> CGImage? {
+  fileprivate func tier(_ index: Int) -> StarTier {
+    switch field.chart.stars[index].tier {
+    case 0: return .primary
+    case 1: return .secondary
+    default: return .minor
+    }
+  }
+
+  fileprivate func look() -> StarLook {
+    switch phase {
+    case .success:
+      return StarLook(core: NSColor(red: 1, green: 0.98, blue: 0.88, alpha: 1),
+                      halo: NSColor(red: 1, green: 0.85, blue: 0.45, alpha: 1),
+                      ink: NSColor(red: 0.20, green: 0.13, blue: 0.03, alpha: 1))
+    case .error:
+      return StarLook(core: NSColor(red: 1, green: 0.80, blue: 0.70, alpha: 1),
+                      halo: NSColor(red: 1, green: 0.48, blue: 0.32, alpha: 1),
+                      ink: NSColor(red: 0.18, green: 0.06, blue: 0.04, alpha: 1))
+    default:
+      return StarLook(core: .white,
+                      halo: NSColor(red: 0.62, green: 0.78, blue: 1.0, alpha: 1),
+                      ink: NSColor(red: 0.07, green: 0.10, blue: 0.22, alpha: 1))
+    }
+  }
+
+  fileprivate func sprite(_ tier: StarTier) -> CGImage? {
     let cls: String
     switch phase {
-    case .success: cls = "gold"
+    case .success: cls = tier == .field ? "cool" : "gold"  // the sky never golds
     case .error: cls = "ember"
     default: cls = "cool"
     }
     let key = "\(tier)-\(cls)"
     if let hit = spriteCache[key] { return hit }
-    let look: StarLook
-    switch phase {
-    case .success:
-      look = StarLook(core: NSColor(red: 1, green: 0.98, blue: 0.88, alpha: 1),
-                      halo: NSColor(red: 1, green: 0.85, blue: 0.45, alpha: 1),
-                      ink: NSColor(red: 0.20, green: 0.13, blue: 0.03, alpha: 1))
-    case .error:
-      look = StarLook(core: NSColor(red: 1, green: 0.80, blue: 0.70, alpha: 1),
-                      halo: NSColor(red: 1, green: 0.48, blue: 0.32, alpha: 1),
-                      ink: NSColor(red: 0.18, green: 0.06, blue: 0.04, alpha: 1))
-    default:
-      look = StarLook(core: .white,
-                      halo: NSColor(red: 0.62, green: 0.78, blue: 1.0, alpha: 1),
-                      ink: NSColor(red: 0.07, green: 0.10, blue: 0.22, alpha: 1))
+    let lookFor: StarLook
+    if cls == "cool" {
+      lookFor = StarLook(core: .white,
+                         halo: NSColor(red: 0.62, green: 0.78, blue: 1.0, alpha: 1),
+                         ink: NSColor(red: 0.07, green: 0.10, blue: 0.22, alpha: 1))
+    } else {
+      lookFor = look()
     }
-    let image = starSprite(tier: tier, look: look)
+    let image = starSprite(tier: tier, look: lookFor)
     spriteCache[key] = image
     return image
   }
@@ -320,7 +230,9 @@ final class ConstellationView: NSView {
     if !built { rebuild(animated: false) }
 
     if newPhase == .listening {
-      for index in field.ingest(samples) { igniteStar(index) }
+      let result = field.ingest(samples)
+      for star in result.ignited { igniteStar(star) }
+      for _ in 0..<min(result.meteors, 2) { launchMeteor() }
     }
 
     guard newPhase != phase else { return }
@@ -336,28 +248,55 @@ final class ConstellationView: NSView {
 
   // MARK: Building
 
-  private func rebuild(animated: Bool) {
+  fileprivate func rebuild(animated: Bool) {
     guard let root = layer, bounds.width > 10 else { return }
     root.sublayers?.forEach { $0.removeFromSuperlayer() }
-    starLayers = []; linkLayers = []; underLayers = []; comet = nil; cometTrailer = nil
+    starLayers = [:]; fieldLayers = []; linkLayers = []; underLayers = []
+    comet = nil; cometTrailer = nil; nameLayer = nil
     built = true
 
+    for (i, star) in field.fieldStars.enumerated() { addFieldStar(star, index: i) }
     for link in field.links { addLinkLayers(link, animated: false) }
-    for i in field.stars.indices { addStarLayer(i, popIn: false) }
+    for i in field.litStars { addStarLayer(i, popIn: false) }
+    buildNameLayer()
     applyPhaseTint()
   }
 
-  private func addStarLayer(_ index: Int, popIn: Bool) {
-    guard let root = layer, index < field.stars.count else { return }
+  /// The background sky: small, faint, and breathing more slowly than the
+  /// figure — depth, not competition.
+  fileprivate func addFieldStar(_ unit: CGPoint, index: Int) {
+    guard let root = layer else { return }
+    let star = CALayer()
+    let R = starSpriteRadius(.field)
+    star.bounds = CGRect(x: 0, y: 0, width: R * 2, height: R * 2)
+    star.position = point(unit)
+    star.contents = sprite(.field)
+    star.contentsScale = 2
+    star.opacity = 0.55
+    root.insertSublayer(star, at: 0)
+    fieldLayers.append(star)
+    guard !reduceMotion, phase != .error else { return }
+    let twinkle = CAKeyframeAnimation(keyPath: "opacity")
+    twinkle.values = [0.55, 0.30, 0.48, 0.34, 0.55]
+    twinkle.keyTimes = [0, 0.28, 0.52, 0.78, 1]
+    twinkle.duration = 4.8 + Double((index * 41) % 23) / 8
+    twinkle.repeatCount = .infinity
+    twinkle.timeOffset = Double(index) * 0.93
+    twinkle.beginTime = Self.choreographyEpoch
+    star.add(twinkle, forKey: "twinkle")
+  }
+
+  fileprivate func addStarLayer(_ index: Int, popIn: Bool) {
+    guard let root = layer, starLayers[index] == nil else { return }
     let starTier = tier(index)
     let R = starSpriteRadius(starTier)
     let star = CALayer()
     star.bounds = CGRect(x: 0, y: 0, width: R * 2, height: R * 2)
-    star.position = point(field.stars[index])
+    star.position = chartPoint(index)
     star.contents = sprite(starTier)
     star.contentsScale = 2
     root.addSublayer(star)
-    starLayers.append(star)
+    starLayers[index] = star
     addTwinkle(star, index: index)
 
     guard popIn && !reduceMotion else {
@@ -379,7 +318,7 @@ final class ConstellationView: NSView {
 
   /// Real skies breathe. A slow decorrelated flicker per star — deep enough
   /// to feel alive, shallow enough to never distract from the figure.
-  private func addTwinkle(_ star: CALayer, index: Int) {
+  fileprivate func addTwinkle(_ star: CALayer, index: Int) {
     guard !reduceMotion, phase != .error else { return }
     let twinkle = CAKeyframeAnimation(keyPath: "opacity")
     twinkle.values = [1.0, 0.72, 0.94, 0.80, 1.0]
@@ -391,18 +330,18 @@ final class ConstellationView: NSView {
     star.add(twinkle, forKey: "twinkle")
   }
 
-  private func addLinkLayers(_ link: ConstellationField.Link, animated: Bool) {
+  fileprivate func addLinkLayers(_ link: ChartEdge, animated: Bool) {
     guard let root = layer,
-          link.from < field.stars.count, link.to < field.stars.count else { return }
+          link.a < field.chart.stars.count, link.b < field.chart.stars.count else { return }
     // Chart lines stop short of the stars — the figure connects glows, it
     // never stabs through them.
-    let from = point(field.stars[link.to])
-    let to = point(field.stars[link.from])
+    let from = chartPoint(link.a)
+    let to = chartPoint(link.b)
     let d = hypot(to.x - from.x, to.y - from.y)
     guard d > 1 else { return }
     let ux = (to.x - from.x) / d, uy = (to.y - from.y) / d
-    let insetFrom = starSpriteRadius(tier(link.to)) * 0.55 + 2.0
-    let insetTo = starSpriteRadius(tier(link.from)) * 0.55 + 2.0
+    let insetFrom = starSpriteRadius(tier(link.a)) * 0.55 + 2.0
+    let insetTo = starSpriteRadius(tier(link.b)) * 0.55 + 2.0
     guard d > insetFrom + insetTo + 2 else { return }
     let path = CGMutablePath()
     path.move(to: CGPoint(x: from.x + ux * insetFrom, y: from.y + uy * insetFrom))
@@ -423,8 +362,9 @@ final class ConstellationView: NSView {
     over.lineWidth = 0.8
     over.lineCap = .round
 
-    // Lines live under the stars.
-    root.insertSublayer(under, at: 0)
+    // Lines live under the figure's stars but over the background sky.
+    let fieldCount = UInt32(fieldLayers.count)
+    root.insertSublayer(under, at: fieldCount)
     root.insertSublayer(over, above: under)
     underLayers.append(under)
     linkLayers.append(over)
@@ -441,20 +381,98 @@ final class ConstellationView: NSView {
     }
   }
 
-  private func igniteStar(_ index: Int) {
-    for link in field.links where link.from == index {
+  fileprivate func igniteStar(_ index: Int) {
+    addStarLayer(index, popIn: true)
+    for link in field.links where link.b == index && !hasLinkLayer(link) {
       addLinkLayers(link, animated: true)
     }
-    addStarLayer(index, popIn: true)
   }
 
-  // MARK: Phase choreography
+  fileprivate func hasLinkLayer(_ link: ChartEdge) -> Bool {
+    // Link layers mirror field.links order; a cheap count check suffices.
+    linkLayers.count > field.links.firstIndex(of: link) ?? Int.max
+  }
+}
 
-  private func applyPhaseTint() {
+// MARK: - Phase choreography
+
+extension ConstellationView {
+
+  /// A meteor crosses the upper sky — the figure is complete, and the
+  /// voice keeps going. Entirely one-shot; the layer removes itself.
+  fileprivate func launchMeteor() {
+    guard !reduceMotion, let root = layer else { return }
+    let goesRight = Bool.random(using: &meteorRNG)
+    let x0 = CGFloat.random(in: 0.18...0.72, using: &meteorRNG)
+    let y0 = CGFloat.random(in: 0.78...0.94, using: &meteorRNG)
+    let len = CGFloat.random(in: 0.30...0.44, using: &meteorRNG)
+    let drop = CGFloat.random(in: 0.10...0.20, using: &meteorRNG)
+    let start = point(CGPoint(x: x0, y: y0))
+    let end = point(CGPoint(x: x0 + (goesRight ? len : -len), y: y0 - drop))
+
+    let meteor = CALayer()
+    meteor.bounds = CGRect(x: 0, y: 0, width: 42, height: 10)
+    meteor.position = start
+    meteor.contents = spriteCache["meteor"] ?? {
+      let img = meteorSprite(look: look())
+      spriteCache["meteor"] = img
+      return img
+    }()
+    meteor.contentsScale = 2
+    meteor.opacity = 0
+    meteor.setAffineTransform(CGAffineTransform(rotationAngle: atan2(end.y - start.y, end.x - start.x)))
+    root.addSublayer(meteor)
+
+    let duration = 0.6
+    let travel = CABasicAnimation(keyPath: "position")
+    travel.fromValue = start
+    travel.toValue = end
+    travel.duration = duration
+    travel.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    let flare = CAKeyframeAnimation(keyPath: "opacity")
+    flare.values = [0, 0.9, 0.75, 0]
+    flare.keyTimes = [0, 0.18, 0.62, 1]
+    flare.duration = duration
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { meteor.removeFromSuperlayer() }
+    meteor.add(travel, forKey: "travel")
+    meteor.add(flare, forKey: "flare")
+    CATransaction.commit()
+  }
+
+  /// The sky signature: the constellation's name in letterspaced caps,
+  /// revealed only when the figure completes in gold.
+  fileprivate func buildNameLayer() {
+    guard let root = layer else { return }
+    let text = CATextLayer()
+    let title = field.chart.name.uppercased()
+    // A pigmented amber, not pale gold — the label must carry on a white
+    // desktop where a luminous tint washes to nothing.
+    text.string = NSAttributedString(string: title, attributes: [
+      .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
+      .kern: 3.2,
+      .foregroundColor: NSColor(red: 0.86, green: 0.64, blue: 0.24, alpha: 1)
+    ])
+    text.alignmentMode = .center
+    text.contentsScale = 2
+    text.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: 14)
+    text.position = CGPoint(x: bounds.midX + 1.6, y: 11)  // half the kern re-centers
+    // An ink seat for the letters, not a glow: a tight dark grounding that
+    // seats the caps on both backdrops, same job as the stars' ink.
+    text.shadowColor = NSColor(red: 0.10, green: 0.07, blue: 0.02, alpha: 1).cgColor
+    text.shadowOpacity = 0.85
+    text.shadowRadius = 1.2
+    text.shadowOffset = .zero
+    text.opacity = phase == .success && field.celebrationDone ? 0.92 : 0
+    root.addSublayer(text)
+    nameLayer = text
+  }
+
+  fileprivate func applyPhaseTint() {
     if phase == .error {
       // Freeze each twinkle where it is before removing it, so the dim-down
       // glides from the current brightness instead of snapping to full.
-      for star in starLayers {
+      for star in starLayers.values {
         let current = star.presentation()?.opacity ?? star.opacity
         star.removeAnimation(forKey: "twinkle")
         CATransaction.begin()
@@ -465,9 +483,13 @@ final class ConstellationView: NSView {
     }
     CATransaction.begin()
     CATransaction.setAnimationDuration(0.5)
-    for (i, star) in starLayers.enumerated() {
+    for (i, star) in starLayers {
       star.contents = sprite(tier(i))  // contents swap crossfades in CA
       star.opacity = phase == .error ? 0.7 : 1
+    }
+    for star in fieldLayers {
+      star.contents = sprite(.field)
+      star.opacity = phase == .error ? 0.35 : 0.55
     }
     let overColor = phase == .success
       ? NSColor(red: 1, green: 0.88, blue: 0.55, alpha: 0.82)
@@ -477,10 +499,11 @@ final class ConstellationView: NSView {
     for line in linkLayers {
       line.strokeColor = overColor.cgColor
     }
+    if phase != .success { nameLayer?.opacity = 0 }
     CATransaction.commit()
 
     if phase != .error && !reduceMotion {
-      for (i, star) in starLayers.enumerated() where star.animation(forKey: "twinkle") == nil {
+      for (i, star) in starLayers where star.animation(forKey: "twinkle") == nil {
         addTwinkle(star, index: i)
       }
     }
@@ -488,15 +511,15 @@ final class ConstellationView: NSView {
 
   /// Transcribing: a comet retraces the figure the voice drew — a bright
   /// head and a dimmer trailer a breath behind it.
-  private func startComet() {
+  fileprivate func startComet() {
     applyPhaseTint()
     guard !reduceMotion, field.links.count >= 1, comet == nil, let root = layer else { return }
     let path = CGMutablePath()
-    let start = point(field.stars[field.links[0].to])
+    let start = chartPoint(field.links[0].a)
     path.move(to: start)
     for link in field.links {
-      path.addLine(to: point(field.stars[link.to]))
-      path.addLine(to: point(field.stars[link.from]))
+      path.addLine(to: chartPoint(link.a))
+      path.addLine(to: chartPoint(link.b))
     }
     let duration = max(1.6, Double(field.links.count) * 0.45)
 
@@ -522,38 +545,87 @@ final class ConstellationView: NSView {
     cometTrailer = makeRider(scale: 0.55, opacity: 0.45, lag: duration - 0.12)
   }
 
-  private func clearComet() {
+  fileprivate func clearComet() {
     comet?.removeFromSuperlayer(); comet = nil
     cometTrailer?.removeFromSuperlayer(); cometTrailer = nil
   }
 
-  /// Success: the loop closes and the figure brightens gold, star by star —
-  /// a ripple running the sky, not a camera flash.
-  private func celebrate() {
+  /// Success: the sky finishes what the voice began — the figure's missing
+  /// stars kindle in a quick cascade, everything turns gold star by star,
+  /// and the constellation signs its name.
+  fileprivate func celebrate() {
     clearComet()
-    if let closing = field.closeLoop() {
-      addLinkLayers(closing, animated: true)
-    }
+    let alreadyDone = field.celebrationDone
+    let remaining = field.completeFigure()
+    field.celebrationDone = true
     applyPhaseTint()
-    guard !reduceMotion else { return }
-    for (i, star) in starLayers.enumerated() {
+
+    guard !reduceMotion else {
+      for (star, links) in remaining {
+        addStarLayer(star, popIn: true)
+        for link in links { addLinkLayers(link, animated: false) }
+      }
+      nameLayer?.opacity = 0.92
+      return
+    }
+    if alreadyDone && remaining.isEmpty {
+      // A re-entered success view (live style switch): the figure is
+      // already whole and signed — no replay.
+      nameLayer?.opacity = 0.92
+      return
+    }
+
+    for (k, item) in remaining.enumerated() {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.10 + 0.09 * Double(k)) { [weak self] in
+        guard let self, self.phase == .success else { return }
+        self.addStarLayer(item.star, popIn: true)
+        for link in item.links { self.addLinkLayers(link, animated: true) }
+      }
+    }
+
+    let cascadeEnd = 0.10 + 0.09 * Double(remaining.count)
+    for (rank, i) in field.chart.igniteOrder.enumerated() {
+      guard let star = starLayers[i] else { continue }
       let pulse = CAKeyframeAnimation(keyPath: "transform.scale")
       pulse.values = [1, 1.45, 1]
       pulse.duration = 0.6
-      pulse.beginTime = CACurrentMediaTime() + Double(i) * 0.05
+      pulse.beginTime = CACurrentMediaTime() + cascadeEnd + Double(rank) * 0.05
       pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
       star.add(pulse, forKey: "cheer")
+    }
+
+    if let name = nameLayer {
+      let delay = cascadeEnd + 0.30
+      let fade = CABasicAnimation(keyPath: "opacity")
+      fade.fromValue = 0
+      fade.toValue = 0.92
+      fade.duration = 0.7
+      fade.beginTime = CACurrentMediaTime() + delay
+      fade.fillMode = .backwards
+      let rise = CABasicAnimation(keyPath: "position.y")
+      rise.fromValue = 7.0  // y up: the signature settles upward into place
+      rise.toValue = 11.0
+      rise.duration = 0.7
+      rise.beginTime = CACurrentMediaTime() + delay
+      rise.fillMode = .backwards
+      rise.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      name.opacity = 0.92
+      CATransaction.commit()
+      name.add(fade, forKey: "reveal")
+      name.add(rise, forKey: "rise")
     }
   }
 
   /// Error: the sky dims to embers and sags, quietly.
-  private func mourn() {
+  fileprivate func mourn() {
     clearComet()
     applyPhaseTint()
     guard !reduceMotion, let root = layer else { return }
     let sag = CABasicAnimation(keyPath: "transform.translation.y")
     sag.fromValue = 0
-    sag.toValue = 3
+    sag.toValue = -3  // y up: the sky sinks, not lifts
     sag.duration = 0.8
     sag.timingFunction = CAMediaTimingFunction(name: .easeOut)
     sag.isRemovedOnCompletion = false
@@ -588,7 +660,7 @@ struct ConstellationIndicator: View {
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  static let designSize = CGSize(width: 208, height: 146)
+  static let designSize = CGSize(width: 248, height: 172)
 
   var body: some View {
     ConstellationHost(samples: samples, phase: phase, reduceMotion: reduceMotion)
@@ -598,11 +670,12 @@ struct ConstellationIndicator: View {
   }
 
   private var accessibilityLabel: String {
+    let name = ConstellationField.shared.chart.name
     switch phase {
-    case .listening: return "Recording — Constellation drawing your words"
-    case .transcribing: return "Transcribing — Constellation retracing"
-    case .success: return "Copied — Constellation complete"
-    case .error: return "Error — Constellation dimmed"
+    case .listening: return "Recording — drawing \(name) from your words"
+    case .transcribing: return "Transcribing — comet retracing \(name)"
+    case .success: return "Copied — \(name) complete"
+    case .error: return "Error — the sky dimmed"
     }
   }
 }

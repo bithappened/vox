@@ -66,44 +66,52 @@ final class VUNeedleMathTests: XCTestCase {
   }
 }
 
-final class ConstellationRulesTests: XCTestCase {
+final class ConstellationChartTests: XCTestCase {
 
-  private struct FixedRNG: RandomNumberGenerator {
-    var state: UInt64 = 42
-    mutating func next() -> UInt64 {
-      state = state &* 6364136223846793005 &+ 1442695040888963407
-      return state
-    }
-  }
+  /// Every chart in the catalog must be drawable: stars inside the canvas
+  /// (clear of the name band at the top), a real primary, valid deduplicated
+  /// edges, and an ignite order that is a connected walk of the figure.
+  func testEveryChartIsWellFormed() {
+    var names = Set<String>()
+    for chart in ConstellationCatalog.charts {
+      XCTAssertFalse(chart.name.isEmpty)
+      XCTAssertTrue(names.insert(chart.name).inserted, "chart names must be unique")
+      XCTAssertGreaterThanOrEqual(chart.stars.count, 5)
+      for star in chart.stars {
+        XCTAssertTrue((0.05...0.95).contains(star.x), "\(chart.name): x out of canvas")
+        XCTAssertTrue((0.05...0.88).contains(star.y), "\(chart.name): y out of canvas")
+        XCTAssertTrue((0...2).contains(star.tier), "\(chart.name): unknown tier")
+      }
+      XCTAssertTrue(chart.stars.contains { $0.tier == 0 }, "\(chart.name) needs a primary")
 
-  func testPlacementStaysInsideCanvasAndSpreadsOut() {
-    var rng = FixedRNG()
-    var points: [CGPoint] = []
-    for _ in 0..<ConstellationRules.maxStars {
-      let p = ConstellationRules.place(existing: points, rng: &rng)
-      XCTAssertTrue((0.05...0.95).contains(p.x) && (0.05...0.95).contains(p.y))
-      points.append(p)
-    }
-    // The picker maximizes spacing among candidates; even a full sky should
-    // keep meaningful distance between most neighbors.
-    let tooClose = points.indices.flatMap { i in
-      points.indices.filter { j in
-        j > i && hypot(points[i].x - points[j].x, points[i].y - points[j].y) < 0.04
+      var seen = Set<[Int]>()
+      for edge in chart.edges {
+        XCTAssertTrue(chart.stars.indices.contains(edge.a) && chart.stars.indices.contains(edge.b),
+                      "\(chart.name): edge off the chart")
+        XCTAssertNotEqual(edge.a, edge.b)
+        XCTAssertTrue(seen.insert([min(edge.a, edge.b), max(edge.a, edge.b)]).inserted,
+                      "\(chart.name): duplicate edge")
+      }
+
+      XCTAssertEqual(chart.igniteOrder.sorted(), Array(chart.stars.indices),
+                     "\(chart.name): ignite order must be a permutation")
+      var lit = Set([chart.igniteOrder[0]])
+      for star in chart.igniteOrder.dropFirst() {
+        let connected = chart.edges.contains {
+          ($0.a == star && lit.contains($0.b)) || ($0.b == star && lit.contains($0.a))
+        }
+        XCTAssertTrue(connected, "\(chart.name): star \(star) ignites disconnected")
+        lit.insert(star)
+      }
+
+      // Figures only read when stars keep their distance.
+      for i in chart.stars.indices {
+        for j in chart.stars.indices where j > i {
+          let d = hypot(chart.stars[i].x - chart.stars[j].x, chart.stars[i].y - chart.stars[j].y)
+          XCTAssertGreaterThan(d, 0.07, "\(chart.name): stars \(i)/\(j) crowd each other")
+        }
       }
     }
-    XCTAssertLessThan(tooClose.count, 3)
-  }
-
-  func testLinksAlwaysPointToEarlierStars() {
-    var rng = FixedRNG()
-    var points: [CGPoint] = []
-    for i in 0..<12 {
-      points.append(ConstellationRules.place(existing: points, rng: &rng))
-      for target in ConstellationRules.linkTargets(newIndex: i, points: points) {
-        XCTAssertLessThan(target, i, "links must reference already-ignited stars")
-      }
-    }
-    XCTAssertTrue(ConstellationRules.linkTargets(newIndex: 0, points: [.zero]).isEmpty)
   }
 
   func testOnsetGateFiresOnSyllablesNotPlateaus() {
@@ -127,7 +135,9 @@ final class ConstellationRulesTests: XCTestCase {
   func testFieldSessionLifecycle() {
     let field = ConstellationField.shared
     field.beginSession()
-    var t: TimeInterval = Date().timeIntervalSinceReferenceDate
+    XCTAssertEqual(field.litCount, 0)
+    XCTAssertFalse(field.fieldStars.isEmpty, "the background sky seeds with the session")
+    let t: TimeInterval = Date().timeIntervalSinceReferenceDate
     // Five spoken words at the recorder's real 20 Hz cadence: six voiced
     // samples then eight of gap — the gate must re-arm in between.
     var samples: [AudioSample] = []
@@ -137,16 +147,58 @@ final class ConstellationRulesTests: XCTestCase {
                                    time: t + Double(burst) * 0.7 + Double(i) * 0.05))
       }
     }
-    _ = field.ingest(samples)
-    XCTAssertGreaterThanOrEqual(field.stars.count, 3)
-    XCTAssertGreaterThanOrEqual(field.links.count, field.stars.count - 1)
+    let result = field.ingest(samples)
+    XCTAssertEqual(result.ignited.count, 5, "five words kindle five stars")
+    XCTAssertEqual(field.litCount, 5)
+    XCTAssertEqual(result.meteors, 0)
 
-    let closing = field.closeLoop()
-    XCTAssertNotNil(closing)
-    XCTAssertNil(field.closeLoop(), "the loop closes once")
+    // Links only ever join stars that already burn.
+    let lit = Set(field.litStars)
+    for link in field.links {
+      XCTAssertTrue(lit.contains(link.a) && lit.contains(link.b))
+    }
+
+    let remaining = field.completeFigure()
+    XCTAssertEqual(field.litCount, field.chart.igniteOrder.count)
+    XCTAssertEqual(remaining.count, field.chart.stars.count - 5)
+    XCTAssertEqual(field.links.count, field.chart.edges.count,
+                   "completion lights every chart edge exactly once")
+    XCTAssertTrue(field.completeFigure().isEmpty, "completion is idempotent")
 
     field.beginSession()
-    XCTAssertTrue(field.stars.isEmpty && field.links.isEmpty)
-    t += 100
+    XCTAssertEqual(field.litCount, 0)
+    XCTAssertTrue(field.links.isEmpty)
+  }
+
+  /// Onsets past a whole figure fall as meteors, never extra stars.
+  func testOnsetsAfterCompletionBecomeMeteors() {
+    let field = ConstellationField.shared
+    field.beginSession()
+    let t: TimeInterval = Date().timeIntervalSinceReferenceDate
+    let starCount = field.chart.stars.count
+    var samples: [AudioSample] = []
+    for burst in 0..<(starCount + 3) {
+      for i in 0..<14 {
+        samples.append(AudioSample(level: i < 6 ? 0.9 : 0.02,
+                                   time: t + Double(burst) * 0.7 + Double(i) * 0.05))
+      }
+    }
+    let result = field.ingest(samples)
+    XCTAssertEqual(field.litCount, starCount)
+    XCTAssertTrue(field.figureComplete)
+    XCTAssertEqual(result.meteors, 3)
+  }
+
+  func testDeckDealsEveryChart() {
+    // Two decks' worth of sessions always spans at least one full deal,
+    // wherever the deck pointer starts — so every figure must appear.
+    let field = ConstellationField.shared
+    var seen = Set<String>()
+    for _ in 0..<(ConstellationCatalog.charts.count * 2) {
+      field.beginSession()
+      seen.insert(field.chart.name)
+    }
+    XCTAssertEqual(seen.count, ConstellationCatalog.charts.count,
+                   "the deck must deal every figure")
   }
 }

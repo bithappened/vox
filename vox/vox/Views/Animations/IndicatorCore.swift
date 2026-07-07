@@ -87,7 +87,9 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .tinyRobot: return RoverBuddyContent.shadowHeadroom
     case .blackHole: return BlackHoleContent.glowHeadroom
     case .vuMeter: return 12
-    case .constellation: return 12
+    // The constellation signs its name along the canvas's bottom band, so
+    // the chip may not tuck up into it.
+    case .constellation: return 4
     case .fireflies: return 10
     case .aurora: return 0
     }

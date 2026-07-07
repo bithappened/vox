@@ -170,6 +170,9 @@ final class RenderQATests: XCTestCase {
     view.apply(samples: [], phase: .transcribing)
     try write(layerSnapshot(view, dark: true), "constellation-transcribing-dark")
     view.apply(samples: [], phase: .success)
+    // Success completes the figure over ~a second of staggered cascade —
+    // let it land so the snapshot shows the finished, signed sky.
+    RunLoop.current.run(until: Date().addingTimeInterval(1.4))
     try write(layerSnapshot(view, dark: true), "constellation-success-dark")
     try write(layerSnapshot(view, dark: false), "constellation-success-light")
     view.apply(samples: [], phase: .error)
