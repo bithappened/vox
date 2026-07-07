@@ -1,0 +1,40 @@
+# CLAUDE.md
+
+vox is a macOS menu-bar voice-capture + transcription app: Swift / SwiftUI / AppKit, a plain SwiftPM executable (no third-party dependencies), macOS 13+. Press ⌘⇧R → record → OpenAI transcription → clipboard. Two recording visualizations: **Rover Buddy** (a hand-rendered robot character) and **Foxfire** (a full-screen living-mycelium light network).
+
+## Where to start
+
+- `docs/VISION.md` — product direction. Thesis: "the voice layer for your Mac, with a soul."
+- `docs/ROADMAP.md` — sequenced work items with live statuses. **Feature work starts here.** Pick an item, read its spec in `docs/specs/`, and keep the status table updated when you finish.
+- Skills: `vox-build-verify` (how to build/run/QA changes), `vox-new-indicator-style` (recipe for adding a visualization style). Commands: `/pickup` (orient), `/next-task` (work the roadmap).
+
+## Commands
+
+- `make build` — debug build. `make rerun` — kill running vox, build, relaunch (use this after changes).
+- `make check` — the enforced SwiftLint gate; must pass before finishing any change. One pre-existing warning is expected (AppDelegate type-body length — a deliberate ratchet signal; see the comment in `.swiftlint.yml`). Add zero new violations.
+- swift-format is **advisory**: `make format-check` to consult it, but never run blanket `make format` — the animation files carry `// swift-format-ignore-file` on purpose and the repo's continuation style predates the tool. Match surrounding style by eye.
+- `make test` — currently fails from the CLI (Swift 6.3 XCTest module-resolution bug for executable targets). Tests run in Xcode (open `Package.swift`). Attempt it, but treat that specific failure as the known toolchain bug, not your change. Do not restructure the package to "fix" it without asking.
+- `make build-app` / `make install` — release bundle via `scripts/build-app.sh`.
+- `pkill -x vox` — stop the app. `pbpaste` — inspect the clipboard after a transcription.
+
+## Architecture (all under `vox/vox/`)
+
+- `voxApp.swift` — `@main` shell; everything lives in `AppDelegate`.
+- `AppDelegate.swift` — status item + menu (rebuilt on every open), Carbon global hotkeys (⌘⇧R toggle; Esc/Enter registered only while recording), the record→transcribe→clipboard flow, and routing to either `StatusWindow` (pill / Rover) or `FoxfireWindow` (full-screen overlay) based on the selected style.
+- `Services/` — `AudioRecorder` (AVAudioRecorder, 48 kHz mono AAC, ~20 Hz normalized level callback), `TranscriptionService` (OpenAI multipart POST), `TranscriptionHistory` (UserDefaults, 50-entry cap), `SettingsManager` (UserDefaults + Keychain via injectable `CredentialStore`), `Logger` (`debugLog`, no-op in release).
+- `Views/` — `StatusWindow` (floating NSPanel + `StatusViewModel`; pill layout for ambient styles, floating character + caption chip for Rover), `FoxfireWindow` (borderless full-screen panel; 60 fps engine ticked on a background queue, frames pushed to the layer), `SettingsWindow`, `HistoryWindow`.
+- `Views/Animations/` — `IndicatorCore` (styles, sizes, phases, factory), `RoverBuddy` (Canvas character, fixed design space, phase-driven motion), `Foxfire` (stateful CGContext accumulation engine — trails persist because the buffer is faded, not cleared), `FoxfireMiniIndicator` (compact pill variant).
+
+## Hard rules
+
+1. **Persisted raw values are forever.** `RecordingAnimationStyle.foxfire` deliberately keeps raw value `"voice_wave"`, and legacy `"edge_aura"` maps to it in `SettingsManager.getAnimationStyle()`. Settings keys are `vox_*`. Never rename or reuse a stored raw value; add migrations in `SettingsManager` following the existing patterns.
+2. **Two Info.plists.** `vox/vox/Info.plist` (source tree) and the heredoc inside `scripts/build-app.sh` (what actually ships in vox.app). Any plist change must land in both.
+3. **The core flow requires no accessibility permission** (Carbon hotkeys are permission-free — it's a selling point in the README). Features that need AX (paste-at-cursor etc.) must be opt-in and degrade gracefully to clipboard-only.
+4. **Secrets live in the Keychain** (`CredentialStore`). Never in UserDefaults, never logged.
+5. **Respect Reduce Motion** in every animation (see `RoverBuddyContent.reduceMotion` and `StatusWindowController`; Foxfire's full-screen loop is a known gap — roadmap R8/R11). Every indicator view gets an `.accessibilityLabel`.
+6. **Style**: 2-space indent, `make format` formats, `.swiftlint.yml` is authoritative (function bodies ≤ 80 lines warn). Comments explain *why* and constraints, never what the next line does — match the existing voice.
+7. **Tests** (`vox/voxTests/`) use isolated UserDefaults suites and `InMemoryCredentialStore`; they must never touch real settings. Add tests for pure logic (engines, multipart body, settings migrations) — UI polish doesn't need them.
+
+## Verifying changes
+
+Use the `vox-build-verify` skill. Short version: `make check && make rerun`, then exercise the real flow (⌘⇧R → speak → Enter → `pbpaste`). Full transcription needs an OpenAI key in Settings; without one, verify the error path instead. When touching indicator/status code, test **both** animation styles, including switching styles mid-recording (the menu supports it live). `AppDelegate.debugMode = true` dumps recordings to `~/vox_debug_audio` with verbose logs.

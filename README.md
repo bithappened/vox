@@ -99,17 +99,21 @@ vox/
 
 ## Development
 
+### Vision & roadmap
+
+Product direction lives in [docs/VISION.md](docs/VISION.md); the sequenced plan with live statuses is [docs/ROADMAP.md](docs/ROADMAP.md), with one implementation-ready spec per item in [docs/specs/](docs/specs/). Contributor and agent conventions: [CLAUDE.md](CLAUDE.md).
+
 ### Code quality
 
-- **SwiftLint** for linting
-- **swift-format** for formatting
+- **SwiftLint** for linting — the enforced gate (`make check`)
+- **swift-format** for formatting — advisory only; the animation files opt out via `// swift-format-ignore-file` because their compact math style is deliberate
 
 ```bash
 brew install swiftlint swift-format
 
 make lint
-make format
-make check         # lint + format-check
+make check         # SwiftLint gate
+make format-check  # advisory
 ```
 
 ### Tests

@@ -1,0 +1,45 @@
+# vox — Roadmap
+
+*Execution plan for `docs/VISION.md`. This table is the single source of truth for what's done — update it in the same change that completes an item.*
+
+## How to work this roadmap
+
+1. Read `CLAUDE.md` first (hard rules), then pick the **topmost `todo` item whose dependencies are `done`** — or the item the user names.
+2. Read the item's spec in `docs/specs/` completely, then read every file it touches. Specs cite symbols (authoritative) and line numbers *as of 2026-07-06* (hints — expect drift; the code wins).
+3. Implement only that item. For size-L items, do the next unfinished phase, not the whole thing.
+4. Verify with the `vox-build-verify` skill, including the spec's QA script.
+5. Update the Status and Notes columns here (date + one line). If conventions or commands changed, update `CLAUDE.md`.
+6. Offer to commit; never push unless asked.
+
+Sizes: **S** ≈ under an hour, **M** ≈ one focused session, **L** = phased across sessions (phases are defined in the spec).
+
+## Items
+
+| ID  | Title                                        | Size | Depends on          | Spec                                        | Status | Notes |
+|-----|----------------------------------------------|------|---------------------|---------------------------------------------|--------|-------|
+| R0  | Agentic setup (docs, skills, commands)       | M    | —                   | —                                            | done   | 2026-07-06 — this document set |
+| R1  | Recording safety & visible errors            | M    | —                   | [R1](specs/R1-recording-safety.md)           | todo   | |
+| R2  | Hold-to-talk (push-to-talk hotkey)           | M    | —                   | [R2](specs/R2-hold-to-talk.md)               | todo   | |
+| R3  | Live menu-bar icon                           | S    | —                   | [R3](specs/R3-live-menu-bar-icon.md)         | todo   | |
+| R4  | Insert at cursor (opt-in)                    | M    | —                   | [R4](specs/R4-insert-at-cursor.md)           | todo   | |
+| R5  | Custom vocabulary + AI polish modes          | M    | —                   | [R5](specs/R5-vocabulary-and-ai-modes.md)    | todo   | Phase A (vocabulary) is a quick S |
+| R6  | Dock presence + file transcription           | M    | R1 (nice-to-have)   | [R6](specs/R6-dock-and-file-transcription.md)| todo   | |
+| R7  | Audio engine upgrade (AVAudioEngine)         | M    | —                   | [R7](specs/R7-audio-engine.md)               | todo   | Enabler for R8 pitch/onset, silence stop, streaming |
+| R8  | Foxfire: growth, voice origin, Aurora edge   | L    | R7 (soft — level-only works) | [R8](specs/R8-foxfire-growth-aurora.md) | todo | Fulfills the Foxfire North Star |
+| R9  | Rover companion mode + Foxfire crossover     | L    | R8 for the crossover phase | [R9](specs/R9-rover-companion-crossover.md) | todo | Companion phase has no deps |
+| R10 | Voice Desk (history → voice-notes studio)    | L    | R1; R6 helpful      | [R10](specs/R10-voice-desk.md)               | todo   | Phase 1 storage, Phase 2 UI |
+| R11 | Polish pass (settings, onboarding, sounds…)  | S×10 | varies per item     | [R11](specs/R11-polish-pass.md)              | todo   | Independent bite-size items — good filler work |
+| R12 | Streaming / realtime transcription           | L    | R7                  | *(no spec yet — write one first)*            | future | OpenAI realtime WS for live; SSE `stream=true` for response streaming |
+| R13 | Meeting capture (system audio)               | L    | R10                 | *(no spec yet — write one first)*            | future | ScreenCaptureKit audio tap; the "ambitious wing" |
+
+## Recommended order
+
+R1 → R2 → R3 → R4 → R5 → R6 → R7 → R8 → R9 → R10, with R11 items slotted in whenever a session has spare capacity. Rationale: trust first (R1), then the two features that make vox a daily driver (R2, R4), visible state (R3), intelligence wins (R5), the app opening up (R6), then the enabler (R7) and the signature visualization work (R8, R9), then the big app build-out (R10).
+
+## Definition of done (every item)
+
+- `make check` and `make build` pass; `make test` attempted (known CLI failure is acceptable — see CLAUDE.md).
+- The spec's QA script passes against the running app (`make rerun`).
+- Both animation styles verified when the change touches recording flow, indicators, or windows.
+- No new accessibility-permission requirement in the default path; Reduce Motion respected; persisted raw values stable.
+- This table updated.
