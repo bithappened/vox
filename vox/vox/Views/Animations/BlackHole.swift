@@ -105,12 +105,14 @@ struct BlackHoleContent: View {
   static let designSize = CGSize(width: characterSize.width,
                                  height: characterSize.height + glowHeadroom)
 
-  // Geometry of the system, in design space.
+  // Geometry of the system, in design space. Sized to fill the stage —
+  // the figure should command its box, not float in it (user: "make it
+  // bigger, more prominent"). Luminous tips still clear the canvas edges.
   private var C: CGPoint { CGPoint(x: 75, y: 62) }
-  private let rHole: CGFloat = 15.5
-  private let rRing: CGFloat = 15.5 * 1.13
-  private let diskA: CGFloat = 54
-  private let diskB: CGFloat = 14.5
+  private let rHole: CGFloat = 18.3
+  private let rRing: CGFloat = 18.3 * 1.13
+  private let diskA: CGFloat = 63.5
+  private let diskB: CGFloat = 17.1
 
   var body: some View {
     Canvas { context, size in
@@ -208,7 +210,7 @@ extension BlackHoleContent {
     // darkness bleeding outward, not a stage. The disk no longer relies on
     // it (the bands carry normal-blend paint), so it can stay small; a big
     // pool reads as a grey smudge over light content.
-    let rx: CGFloat = 28
+    let rx: CGFloat = 33
     let squash: CGFloat = 0.78
     var pocket = context
     pocket.translateBy(x: C.x, y: C.y + 1.5)
@@ -227,7 +229,7 @@ extension BlackHoleContent {
   private func drawCorona(into context: inout GraphicsContext, pal: HolePalette, a: CGFloat) {
     var glow = context
     glow.blendMode = .plusLighter
-    let r: CGFloat = 62 + a * 8
+    let r: CGFloat = 68 + a * 8
     glow.fill(
       Path(ellipseIn: CGRect(x: C.x - r, y: C.y - r, width: r * 2, height: r * 2)),
       with: .radialGradient(
@@ -577,7 +579,7 @@ extension BlackHoleContent {
       var soft = light
       soft.addFilter(.blur(radius: 2.2))
       soft.stroke(ring, with: .color(pal.photon.opacity(0.42 * pulse)), lineWidth: 3.2)
-      let r: CGFloat = 40
+      let r: CGFloat = 46
       light.fill(
         Path(ellipseIn: CGRect(x: C.x - r, y: C.y - r, width: r * 2, height: r * 2)),
         with: .radialGradient(Gradient(colors: [pal.hot.opacity(0.10 * pulse), .clear]),
