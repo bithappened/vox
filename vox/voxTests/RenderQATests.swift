@@ -101,6 +101,86 @@ final class RenderQATests: XCTestCase {
     }
   }
 
+  /// Composites a layer-hosting NSView over a desktop stand-in.
+  private func layerSnapshot(_ view: NSView, dark: Bool) -> NSImage {
+    let size = view.bounds.size
+    let img = NSImage(size: size)
+    img.lockFocus()
+    (dark ? NSColor(calibratedRed: 0.09, green: 0.10, blue: 0.13, alpha: 1)
+          : NSColor(calibratedRed: 0.97, green: 0.97, blue: 0.96, alpha: 1)).setFill()
+    NSRect(origin: .zero, size: size).fill()
+    if let ctx = NSGraphicsContext.current?.cgContext, let layer = view.layer {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      layer.render(in: ctx)
+      CATransaction.commit()
+    }
+    img.unlockFocus()
+    return img
+  }
+
+  func testRenderVUMeterPhases() throws {
+    let now = Date().timeIntervalSinceReferenceDate
+    // A speech-like envelope so the needle sits mid-ring.
+    let speech = stride(from: 0.0, through: 2.0, by: 0.05).map {
+      AudioSample(level: Float(max(0, sin($0 * 6) * 0.5 + 0.4)), time: now - 2.0 + $0)
+    }
+    struct VUCase { let phase: IndicatorPhase; let samples: [AudioSample]; let name: String }
+    let cases = [
+      VUCase(phase: .listening, samples: speech, name: "vu-listening"),
+      VUCase(phase: .transcribing, samples: [], name: "vu-transcribing"),
+      VUCase(phase: .success, samples: [], name: "vu-success"),
+      VUCase(phase: .error, samples: [], name: "vu-error")
+    ]
+    for item in cases {
+      let (phase, samples, name) = (item.phase, item.samples, item.name)
+      let content = VUMeterContent(time: now, samples: samples, phase: phase,
+                                   age: 0.9, reduceMotion: false, scale: 2)
+      let size = CGSize(width: VUMeterContent.designSize.width * 2,
+                        height: VUMeterContent.designSize.height * 2)
+      try write(snapshot(content, size: size, dark: true), name + "-dark")
+      try write(snapshot(content, size: size, dark: false), name + "-light")
+    }
+  }
+
+  func testRenderConstellationPhases() throws {
+    let view = ConstellationView(frame: NSRect(x: 0, y: 0,
+                                               width: ConstellationIndicator.designSize.width * 2,
+                                               height: ConstellationIndicator.designSize.height * 2))
+    view.layout()
+    let base = Date().timeIntervalSinceReferenceDate
+    // Seven spoken words at the recorder's 20 Hz cadence — six voiced
+    // samples, then eight of gap so the onset gate re-arms.
+    var samples: [AudioSample] = []
+    for burst in 0..<7 {
+      for i in 0..<14 {
+        samples.append(AudioSample(level: i < 6 ? 0.9 : 0.02,
+                                   time: base + Double(burst) * 0.7 + Double(i) * 0.05))
+      }
+    }
+    view.apply(samples: samples, phase: .listening)
+    try write(layerSnapshot(view, dark: true), "constellation-listening-dark")
+    try write(layerSnapshot(view, dark: false), "constellation-listening-light")
+    view.apply(samples: [], phase: .success)
+    try write(layerSnapshot(view, dark: true), "constellation-success-dark")
+    view.apply(samples: [], phase: .error)
+    try write(layerSnapshot(view, dark: false), "constellation-error-light")
+  }
+
+  func testRenderFirefliesPhases() throws {
+    let view = FirefliesView(frame: NSRect(x: 0, y: 0,
+                                           width: FirefliesIndicator.designSize.width * 2,
+                                           height: FirefliesIndicator.designSize.height * 2))
+    view.layout()
+    let now = Date().timeIntervalSinceReferenceDate
+    let loud = [AudioSample(level: 0.85, time: now)]
+    for _ in 0..<10 { view.apply(samples: loud, phase: .listening) }
+    try write(layerSnapshot(view, dark: true), "fireflies-listening-dark")
+    try write(layerSnapshot(view, dark: false), "fireflies-listening-light")
+    view.apply(samples: [], phase: .error)
+    try write(layerSnapshot(view, dark: true), "fireflies-error-dark")
+  }
+
   func testRenderMiniIndicators() throws {
     for (phase, name) in [(IndicatorPhase.listening, "mini-listening"),
                           (.error, "mini-error")] {

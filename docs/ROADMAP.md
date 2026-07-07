@@ -32,6 +32,7 @@ Sizes: **S** ≈ under an hour, **M** ≈ one focused session, **L** = phased ac
 | R12 | Streaming / realtime transcription           | L    | R7                  | *(no spec yet — write one first)*            | future | OpenAI realtime WS for live; SSE `stream=true` for response streaming |
 | R13 | Meeting capture (system audio)               | L    | R10                 | *(no spec yet — write one first)*            | future | ScreenCaptureKit audio tap; the "ambitious wing" |
 | R14 | Aurora + Black Hole styles (Foxfire retired) | M    | —                   | *(user-directed, no spec)*                   | done   | 2026-07-06 — Aurora: veil-free edge light, pure Core Animation (no per-frame CPU); Black Hole: Doppler-beamed accretion-disk character with success jet; "voice_wave"/"edge_aura" migrate to `aurora`; verified via headless PNG renders across phases + light/dark |
+| R15 | VU Deck, Constellation, Fireflies styles     | M    | —                   | *(user-directed, no spec)*                   | done   | 2026-07-06 — three characters: analog VU with stateless spring ballistics (`VUNeedleMath`, unit-tested overshoot), Constellation (voice onsets ignite stars, comet retrace, gold loop-close; session model survives phase swaps), Fireflies (ink bodies + CA wander/blink, sync-flash success, slow-motion error); all render-QA'd over light+dark |
 
 ## Recommended order
 

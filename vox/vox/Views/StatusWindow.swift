@@ -100,9 +100,7 @@ struct CompactStatusView: View {
   /// too. The small bottom padding keeps the chip's own drop shadow from
   /// being clipped.
   private var floatingLayout: some View {
-    let headroom = viewModel.animationStyle == .blackHole
-      ? BlackHoleContent.glowHeadroom : RoverBuddyContent.shadowHeadroom
-    let pullUp = (headroom - 4) * viewModel.indicatorSize.scale
+    let pullUp = (viewModel.animationStyle.chipHeadroom - 4) * viewModel.indicatorSize.scale
     return VStack(spacing: -pullUp) {
       indicator
       captionChip

@@ -17,16 +17,20 @@ enum IndicatorPhase: Equatable {
 
 // MARK: - Animation style
 
-/// The recording indicator styles vox offers: two characters (Rover Buddy,
-/// Black Hole) and one ambient (Aurora — polar light along the screen edges).
+/// The recording indicator styles vox offers: five characters (Rover Buddy,
+/// Black Hole, VU Deck, Constellation, Fireflies) and one ambient (Aurora —
+/// polar light along the screen edges).
 ///
 /// Raw values are persisted forever. Aurora deliberately gets a brand-new raw
 /// value; the retired ambient values "voice_wave" (Foxfire/Voice Wave) and
 /// "edge_aura" migrate to it in `SettingsManager.getAnimationStyle()`.
 enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
-  case tinyRobot = "tiny_robot"     // Rover Buddy — the signature mascot
-  case aurora = "aurora"            // Aurora — edge-lit polar light, no veil
-  case blackHole = "black_hole"     // Black Hole — accretion disk + jets
+  case tinyRobot = "tiny_robot"         // Rover Buddy — the signature mascot
+  case blackHole = "black_hole"         // Black Hole — accretion disk + jets
+  case vuMeter = "vu_meter"             // VU Deck — analog needle + lamps
+  case constellation = "constellation"  // Constellation — a star-map of the utterance
+  case fireflies = "fireflies"          // Fireflies — glowing motes gather to listen
+  case aurora = "aurora"                // Aurora — edge-lit polar light, no veil
 
   var id: String { rawValue }
 
@@ -38,8 +42,11 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
   var displayName: String {
     switch self {
     case .tinyRobot: return "Rover Buddy"
-    case .aurora: return "Aurora"
     case .blackHole: return "Black Hole"
+    case .vuMeter: return "VU Deck"
+    case .constellation: return "Constellation"
+    case .fireflies: return "Fireflies"
+    case .aurora: return "Aurora"
     }
   }
 
@@ -47,34 +54,53 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     switch self {
     case .tinyRobot:
       return "A friendly rover that listens, thinks, and cheers — reacts to your voice."
-    case .aurora:
-      return "Polar light breathes along the edges of your screen as you speak — never covers your work."
     case .blackHole:
       return "A pocket black hole devours your words — blazing accretion disk, jets when it lands."
+    case .vuMeter:
+      return "A warm analog meter from the tape-deck era — the needle rides your voice."
+    case .constellation:
+      return "Every phrase ignites a star; your words draw tonight's constellation."
+    case .fireflies:
+      return "A drift of fireflies gathers to listen, glowing brighter as you speak."
+    case .aurora:
+      return "Polar light breathes along the edges of your screen as you speak — never covers your work."
     }
   }
 
   var recordingFrameSize: CGSize {
     switch self {
     case .tinyRobot: return RoverBuddyContent.designSize
-    case .aurora: return CGSize(width: 34, height: 24)
     case .blackHole: return BlackHoleContent.designSize
+    case .vuMeter: return VUMeterContent.designSize
+    case .constellation: return ConstellationIndicator.designSize
+    case .fireflies: return FirefliesIndicator.designSize
+    case .aurora: return CGSize(width: 34, height: 24)
     }
   }
 
-  var transcribingFrameSize: CGSize {
+  var transcribingFrameSize: CGSize { recordingFrameSize }
+
+  /// Empty space each floating character reserves below itself so the caption
+  /// chip can tuck up close (see `CompactStatusView.floatingLayout`).
+  var chipHeadroom: CGFloat {
     switch self {
-    case .tinyRobot: return RoverBuddyContent.designSize
-    case .aurora: return CGSize(width: 34, height: 24)
-    case .blackHole: return BlackHoleContent.designSize
+    case .tinyRobot: return RoverBuddyContent.shadowHeadroom
+    case .blackHole: return BlackHoleContent.glowHeadroom
+    case .vuMeter: return 12
+    case .constellation: return 12
+    case .fireflies: return 10
+    case .aurora: return 0
     }
   }
 
   var accentColor: Color {
     switch self {
     case .tinyRobot: return Color(red: 0.99, green: 0.68, blue: 0.24)
-    case .aurora: return Color(red: 0.36, green: 0.93, blue: 0.71)
     case .blackHole: return Color(red: 1.0, green: 0.56, blue: 0.24)
+    case .vuMeter: return Color(red: 0.95, green: 0.77, blue: 0.36)
+    case .constellation: return Color(red: 0.64, green: 0.78, blue: 1.0)
+    case .fireflies: return Color(red: 0.84, green: 0.93, blue: 0.42)
+    case .aurora: return Color(red: 0.36, green: 0.93, blue: 0.71)
     }
   }
 }
@@ -113,39 +139,37 @@ enum IndicatorSize: String, CaseIterable, Identifiable {
 
 enum StatusIndicatorFactory {
   @ViewBuilder
-  static func recording(style: RecordingAnimationStyle, samples: [AudioSample], size: IndicatorSize = .medium) -> some View {
+  static func indicator(style: RecordingAnimationStyle, phase: IndicatorPhase,
+                        samples: [AudioSample], size: IndicatorSize) -> some View {
     switch style {
     case .tinyRobot:
-      RoverBuddyIndicator(samples: samples, phase: .listening, scale: size.scale)
-    case .aurora:
-      AuroraMiniIndicator(samples: samples, phase: .listening)
+      RoverBuddyIndicator(samples: samples, phase: phase, scale: size.scale)
     case .blackHole:
-      BlackHoleIndicator(samples: samples, phase: .listening, scale: size.scale)
+      BlackHoleIndicator(samples: samples, phase: phase, scale: size.scale)
+    case .vuMeter:
+      VUMeterIndicator(samples: samples, phase: phase, scale: size.scale)
+    case .constellation:
+      ConstellationIndicator(samples: samples, phase: phase, scale: size.scale)
+    case .fireflies:
+      FirefliesIndicator(samples: samples, phase: phase, scale: size.scale)
+    case .aurora:
+      AuroraMiniIndicator(samples: samples, phase: phase)
     }
+  }
+
+  @ViewBuilder
+  static func recording(style: RecordingAnimationStyle, samples: [AudioSample], size: IndicatorSize = .medium) -> some View {
+    indicator(style: style, phase: .listening, samples: samples, size: size)
   }
 
   @ViewBuilder
   static func transcribing(style: RecordingAnimationStyle, size: IndicatorSize = .medium) -> some View {
-    switch style {
-    case .tinyRobot:
-      RoverBuddyIndicator(samples: [], phase: .transcribing, scale: size.scale)
-    case .aurora:
-      AuroraMiniIndicator(samples: [], phase: .transcribing)
-    case .blackHole:
-      BlackHoleIndicator(samples: [], phase: .transcribing, scale: size.scale)
-    }
+    indicator(style: style, phase: .transcribing, samples: [], size: size)
   }
 
   @ViewBuilder
   static func feedback(style: RecordingAnimationStyle, isSuccess: Bool, size: IndicatorSize = .medium) -> some View {
-    switch style {
-    case .tinyRobot:
-      RoverBuddyIndicator(samples: [], phase: isSuccess ? .success : .error, scale: size.scale)
-    case .aurora:
-      AuroraMiniIndicator(samples: [], phase: isSuccess ? .success : .error)
-    case .blackHole:
-      BlackHoleIndicator(samples: [], phase: isSuccess ? .success : .error, scale: size.scale)
-    }
+    indicator(style: style, phase: isSuccess ? .success : .error, samples: [], size: size)
   }
 }
 

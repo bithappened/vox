@@ -223,8 +223,11 @@ extension AppDelegate {
     let symbolName: String
     switch style {
     case .tinyRobot: symbolName = "face.smiling"
-    case .aurora: symbolName = "water.waves"
     case .blackHole: symbolName = "smallcircle.filled.circle"
+    case .vuMeter: symbolName = "gauge"
+    case .constellation: symbolName = "star"
+    case .fireflies: symbolName = "aqi.low"
+    case .aurora: symbolName = "water.waves"
     }
     return NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
   }
