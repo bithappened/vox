@@ -1,3 +1,7 @@
+// swift-format-ignore-file
+// swiftlint:disable identifier_name
+// Compact math-notation drawing code, same conventions as Foxfire.swift.
+
 import AppKit
 import SwiftUI
 

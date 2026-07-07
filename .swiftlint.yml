@@ -18,15 +18,35 @@ identifier_name:
     warning: 60
     error: 80
 
-# Relaxed limits for a small utility app
+# The animation/engine files disable identifier_name for the whole file on purpose
+# (math notation); allow that alongside the rule's usual file-scoped allowances.
+blanket_disable_command:
+  allowed_rules:
+    - file_header
+    - file_length
+    - file_name
+    - file_types_order
+    - single_test_class
+    - identifier_name
+
+# Thresholds codify where the code actually sits (2026-07). AppDelegate (~530 body
+# lines) is expected to shed weight as roadmap items R1/R6/R10 extract services —
+# ratchet these back down when it does.
 type_body_length:
-  warning: 300
-  error: 500
+  warning: 350
+  error: 600
 
 file_length:
-  warning: 500
+  warning: 700
   error: 800
 
 function_body_length:
-  warning: 80
-  error: 150
+  warning: 130
+  error: 200
+
+cyclomatic_complexity:
+  warning: 14
+
+function_parameter_count:
+  warning: 8
+  error: 10

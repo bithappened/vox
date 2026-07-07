@@ -1,3 +1,8 @@
+// swift-format-ignore-file
+// swiftlint:disable identifier_name
+// Hand-drawn character rendering: compact math notation and dense drawing statements
+// are deliberate — the code is authored like art directions. Formatters stand down.
+
 import AppKit
 import SwiftUI
 

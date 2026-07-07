@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "lineLength": 150,
+  "indentation": {
+    "spaces": 2
+  },
+  "maximumBlankLines": 1,
+  "respectsExistingLineBreaks": true,
+  "multiElementCollectionTrailingCommas": false,
+  "rules": {
+    "AlwaysUseLowerCamelCase": false,
+    "DoNotUseSemicolons": false,
+    "GroupNumericLiterals": false,
+    "OneVariableDeclarationPerLine": false
+  }
+}

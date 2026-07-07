@@ -1,3 +1,6 @@
+// swiftlint:disable identifier_name
+// Exercises the Foxfire engine using its math-notation conventions.
+
 import AppKit
 import XCTest
 

@@ -1,3 +1,8 @@
+// swift-format-ignore-file
+// swiftlint:disable identifier_name
+// Render-loop plumbing for the Foxfire engine; shares its compact math conventions
+// (w/h buffer dims, lv/ph state snapshots, one-line lock sections).
+
 import AppKit
 
 // MARK: - Foxfire view (layer-backed, own render loop)

@@ -1,3 +1,8 @@
+// swift-format-ignore-file
+// swiftlint:disable identifier_name
+// This engine reads as geometry, not prose: compact math notation (u, p0, W, H…) and
+// dense one-line statements are deliberate. Formatters stand down for this file.
+
 import CoreGraphics
 import Foundation
 
@@ -220,8 +225,11 @@ final class FoxfireEngine {
     guard !strands.isEmpty else { return }
     var idx = from ?? -1
     if idx < 0 {
-      if !awakened.isEmpty && chance(0.72) { idx = awakened.randomElement(using: &rng)! }
-      else { idx = Int(rand(0, CGFloat(strands.count))) % strands.count }
+      if !awakened.isEmpty && chance(0.72) {
+        idx = awakened.randomElement(using: &rng)!
+      } else {
+        idx = Int(rand(0, CGFloat(strands.count))) % strands.count
+      }
     }
     let strand = strands[idx]
     let dir: CGFloat = chance(0.5) ? 1 : -1
@@ -385,6 +393,8 @@ final class FoxfireEngine {
     var survivors: [Spark] = []
     survivors.reserveCapacity(current.count)
     for var sp in current {
+      // A `where` clause can't take the inout call.
+      // swiftlint:disable:next for_where
       if drawSpark(&sp, speedBoost: speedBoost) { survivors.append(sp) }
     }
     sparks = survivors + sparks

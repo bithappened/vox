@@ -465,8 +465,7 @@ final class StatusWindowController: NSObject {
     hosting.layoutSubtreeIfNeeded()
     let target = hosting.fittingSize
     if abs(target.width - lastFittingSize.width) < 0.5
-      && abs(target.height - lastFittingSize.height) < 0.5
-    {
+      && abs(target.height - lastFittingSize.height) < 0.5 {
       return
     }
     lastFittingSize = target

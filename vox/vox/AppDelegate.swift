@@ -204,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       string: title,
       attributes: [
         .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-        .foregroundColor: NSColor.secondaryLabelColor,
+        .foregroundColor: NSColor.secondaryLabelColor
       ])
     return item
   }
