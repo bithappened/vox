@@ -19,6 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var isTranscribing = false
   private var recordingWarnItem: DispatchWorkItem?
   private var recordingStopItem: DispatchWorkItem?
+  private var iconState: StatusIconState = .idle
+  private var iconTimer: Timer?
+  private var iconLevels: [Float] = []
+  private var iconTick = 0
+  private var iconRevertItem: DispatchWorkItem?
 
   /// The API rejects audio over 25 MB (~25 min of 128 kbps AAC), so warn as a
   /// recording approaches the ceiling and stop it before words get lost.
@@ -43,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     audioRecorder.onAudioLevelChange = { [weak self] level in
       self?.statusWindow?.appendSample(level)
       self?.foxfireWindow?.update(level: level)
+      self?.noteIconLevel(level)
     }
 
     if !SettingsManager.shared.hasAPIKey() {
@@ -136,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     recordingStartTime = startTime
 
     showRecordingStatus(startTime: startTime)
+    setIconState(.recording)
 
     registerRecordingHotKeys()
     scheduleDurationGuards()
@@ -147,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       case .failure(let error):
         self?.cleanupRecording()
         self?.recordingStartTime = nil
+        self?.setIconState(.error)
         // Foxfire first, so the pill's error text orders in front of the veil.
         self?.showFoxfire(.error, hideAfter: 2)
         self?.showErrorStatus(error.localizedDescription, hideAfter: 2)
@@ -172,11 +180,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       switch result {
       case .success(let audioURL):
         self.isTranscribing = true
+        self.setIconState(.transcribing)
         self.showFoxfire(.transcribing)
         self.showTranscribingStatus()
         self.transcribe(audioURL: audioURL, recordingDuration: recordingDuration)
       case .failure(let error):
         self.unregisterEscHotKey()
+        self.setIconState(.error)
         self.showFoxfire(.error, hideAfter: 2)
         self.showErrorStatus(error.localizedDescription, hideAfter: 2)
       }
@@ -187,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     recordingStartTime = nil
     cleanupRecording()
     audioRecorder.cancelRecording()
+    setIconState(.idle)
     rebuildMenu()
     statusWindow?.hide()
   }
@@ -206,6 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
     isTranscribing = true
+    setIconState(.transcribing)
     registerEscHotKey()
     showFoxfire(.transcribing)
     showTranscribingStatus()
@@ -217,6 +229,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     unregisterRecordingHotKeys()
     clearDurationGuards()
     foxfireWindow?.hide()
+  }
+
+  // MARK: - Status-item icon state
+
+  /// Drives the menu-bar icon: static states swap the image once; recording
+  /// and transcribing run a ~12 fps timer; success/error flash then revert.
+  private func setIconState(_ state: StatusIconState) {
+    iconRevertItem?.cancel()
+    iconRevertItem = nil
+    iconState = state
+
+    switch state {
+    case .recording, .transcribing:
+      startIconTimer()
+    case .idle:
+      stopIconTimer()
+    case .success, .error:
+      stopIconTimer()
+      let revert = DispatchWorkItem { [weak self] in self?.setIconState(.idle) }
+      iconRevertItem = revert
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: revert)
+    }
+
+    refreshIcon()
+    statusItem?.button?.toolTip = iconToolTip(for: state)
+  }
+
+  private func noteIconLevel(_ level: Float) {
+    guard iconState == .recording else { return }
+    iconLevels.append(level)
+    if iconLevels.count > 24 {
+      iconLevels.removeFirst(iconLevels.count - 24)
+    }
+  }
+
+  private func startIconTimer() {
+    guard iconTimer == nil else { return }
+    let timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 12.0, repeats: true) { [weak self] _ in
+      self?.iconTick += 1
+      self?.refreshIcon()
+    }
+    timer.tolerance = 0.02
+    iconTimer = timer
+  }
+
+  private func stopIconTimer() {
+    iconTimer?.invalidate()
+    iconTimer = nil
+    iconLevels.removeAll(keepingCapacity: true)
+  }
+
+  private func refreshIcon() {
+    statusItem?.button?.image = StatusItemIcon.image(for: iconState, levels: iconLevels, tick: iconTick)
+  }
+
+  private func iconToolTip(for state: StatusIconState) -> String {
+    switch state {
+    case .idle: return "vox"
+    case .recording: return "vox — recording"
+    case .transcribing: return "vox — transcribing…"
+    case .success: return "vox — copied"
+    case .error: return "vox — error"
+    }
   }
 
   private func scheduleDurationGuards() {
@@ -321,6 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(text, forType: .string)
 
+          self.setIconState(.success)
           self.showSuccessStatus("Copied", hideAfter: 1.4)
           self.showFoxfire(.success, hideAfter: 1.4)
 
@@ -344,9 +420,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           PendingRecordingStore.shared.keep(audioURL: audioURL, duration: recordingDuration)
 
           if case TranscriptionError.cancelled = error {
+            self.setIconState(.idle)
             self.statusWindow?.hide()
             self.foxfireWindow?.hide()
           } else {
+            self.setIconState(.error)
             // Foxfire first, so the pill's error text orders in front of the veil.
             self.showFoxfire(.error, hideAfter: 2.4)
             self.showErrorStatus(error.localizedDescription, hideAfter: 2.4)

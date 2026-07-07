@@ -1,6 +1,6 @@
 # R3 — Live menu-bar icon
 
-**Status:** todo · **Size:** S · **Depends:** —
+**Status:** done (2026-07-06; visual QA — bar contrast in light/dark — still needs a human look) · **Size:** S · **Depends:** —
 
 ## Goal
 
