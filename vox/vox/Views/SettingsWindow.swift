@@ -27,6 +27,7 @@ struct SettingsView: View {
   @State private var transcriptionModel: TranscriptionModel = .gpt4oMiniTranscribe
   @State private var languageCode: String = "auto"
   @State private var statusPosition: StatusWindowPosition = .topRight
+  @State private var hotkeyBehavior: HotkeyBehavior = .auto
 
   @Environment(\.dismiss) var dismiss
 
@@ -50,7 +51,7 @@ struct SettingsView: View {
       Divider()
       footer
     }
-    .frame(width: 500, height: 664)
+    .frame(width: 500, height: 720)
     .onAppear(perform: load)
   }
 
@@ -159,8 +160,20 @@ struct SettingsView: View {
   }
 
   private var shortcutsGroup: some View {
-    SettingsGroup(title: "Shortcuts", icon: "command") {
-      labeledRow("Start / stop recording") { keyCaps(["⇧", "⌘", "R"]) }
+    SettingsGroup(
+      title: "Shortcuts",
+      icon: "command",
+      footer: AnyView(Text(hotkeyBehavior.description))
+    ) {
+      labeledRow("Record") { keyCaps(["⇧", "⌘", "R"]) }
+      rowDivider()
+      labeledRow("Hotkey behavior") {
+        Picker("", selection: $hotkeyBehavior) {
+          ForEach(HotkeyBehavior.allCases, id: \.self) { Text($0.displayName).tag($0) }
+        }
+        .labelsHidden()
+        .fixedSize()
+      }
       rowDivider()
       labeledRow("Accept & transcribe") { keyCaps(["⏎"]) }
       rowDivider()
@@ -225,6 +238,7 @@ struct SettingsView: View {
     transcriptionModel = SettingsManager.shared.getTranscriptionModel()
     languageCode = SettingsManager.shared.getLanguagePreference()
     statusPosition = SettingsManager.shared.getPosition()
+    hotkeyBehavior = SettingsManager.shared.getHotkeyBehavior()
   }
 
   private func save() {
@@ -249,6 +263,7 @@ struct SettingsView: View {
     SettingsManager.shared.saveTranscriptionModel(transcriptionModel)
     SettingsManager.shared.saveLanguagePreference(languageCode)
     SettingsManager.shared.savePosition(statusPosition)
+    SettingsManager.shared.saveHotkeyBehavior(hotkeyBehavior)
 
     withAnimation(.easeOut(duration: 0.2)) {
       statusMessage = "Saved"
@@ -366,7 +381,7 @@ final class SettingsWindowController {
     if window == nil {
       let hosting = NSHostingController(rootView: SettingsView())
       let panel = NSPanel(
-        contentRect: NSRect(x: 0, y: 0, width: 500, height: 664),
+        contentRect: NSRect(x: 0, y: 0, width: 500, height: 720),
         styleMask: [.titled, .closable],
         backing: .buffered,
         defer: false

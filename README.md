@@ -5,6 +5,7 @@ A focused macOS menu-bar app for quick voice capture and transcription, powered 
 ## Features
 
 - **One-tap recording** — click the menu-bar icon or press `⌘⇧R`
+- **Hold-to-talk** — hold `⌘⇧R`, speak, release to transcribe; a quick tap still toggles (configurable in Settings)
 - **Live waveform** — the floating status pill renders your real audio level, not a fake animation
 - **Quick accept / cancel** — `Enter` to transcribe, `Esc` to cancel
 - **Auto-copy** — transcribed text lands in your clipboard
@@ -46,16 +47,16 @@ make help         # all commands
 ## Usage
 
 1. Launch vox — a microphone icon appears in the menu bar.
-2. Press `⌘⇧R` (or click the icon → Start Recording).
+2. Tap `⌘⇧R` (or click the icon → Start Recording) — or **hold** `⌘⇧R` and speak.
 3. Speak. The status pill shows a live waveform of your audio.
-4. Press `Enter` to accept and transcribe, or `Esc` to cancel.
+4. Tap `⌘⇧R` again or press `Enter` to transcribe (just release if you were holding), or `Esc` to cancel.
 5. The transcribed text is copied to your clipboard. Paste with `⌘V`.
 
 ## Keyboard shortcuts
 
-| Shortcut  | Action                          |
-|-----------|---------------------------------|
-| `⌘⇧R`    | Start / stop recording          |
+| Shortcut  | Action                                                        |
+|-----------|---------------------------------------------------------------|
+| `⌘⇧R`    | Tap: start / stop recording · Hold: push-to-talk (release to transcribe) |
 | `Enter`   | Accept and transcribe           |
 | `Esc`     | Cancel recording                |
 | `⌘H`     | Open history                    |
@@ -72,6 +73,7 @@ Open with `⌘,` from the menu. You can configure:
 - **Transcription Model** — accuracy/speed tradeoff
 - **Language** — auto-detect or one of ten languages
 - **Status Position** — where the floating pill appears (top-right by default)
+- **Hotkey Behavior** — tap-or-hold (default), tap-to-toggle only, or strict hold-to-talk
 
 ## Permissions
 

@@ -3,8 +3,9 @@ import Cocoa
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  // Menu construction lives in AppDelegate+Menu.swift; the members it reads
-  // and the @objc actions it targets are intentionally not `private`.
+  // Menu construction lives in AppDelegate+Menu.swift and Carbon hotkey
+  // plumbing in AppDelegate+Hotkeys.swift; the members they read and the
+  // @objc actions they target are intentionally not `private`.
   var statusItem: NSStatusItem?
   private var statusWindow: StatusWindowController?
   private var foxfireWindow: FoxfireWindowController?
@@ -12,9 +13,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var historyWindow: HistoryWindowController?
   let audioRecorder = AudioRecorder()
   private let transcriptionService = TranscriptionService()
-  private var hotKeyRef: EventHotKeyRef?
-  private var escHotKeyRef: EventHotKeyRef?
-  private var enterHotKeyRef: EventHotKeyRef?
+  var hotKeyRef: EventHotKeyRef?
+  var escHotKeyRef: EventHotKeyRef?
+  var enterHotKeyRef: EventHotKeyRef?
+  /// Turns ⌘⇧R press/release pairs into tap-vs-hold decisions.
+  var hotKeyGesture = HotkeyGestureArbiter()
   private var recordingStartTime: Date?
   var isTranscribing = false
   private var recordingWarnItem: DispatchWorkItem?
@@ -31,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let recordingHardStopAfter: TimeInterval = 24 * 60
 
   // Flip to true to dump every recording to ~/vox_debug_audio/ and emit verbose logs.
-  private let debugMode = false
+  let debugMode = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.accessory)
@@ -58,72 +61,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  // MARK: - Global hotkeys
-
-  private func setupGlobalShortcut() {
-    var eventType = EventTypeSpec()
-    eventType.eventClass = OSType(kEventClassKeyboard)
-    eventType.eventKind = OSType(kEventHotKeyPressed)
-
-    InstallEventHandler(
-      GetApplicationEventTarget(),
-      { (_, event, userData) -> OSStatus in
-        var hotKeyID = EventHotKeyID()
-        GetEventParameter(
-          event,
-          EventParamName(kEventParamDirectObject),
-          EventParamType(typeEventHotKeyID),
-          nil,
-          MemoryLayout<EventHotKeyID>.size,
-          nil,
-          &hotKeyID
-        )
-
-        guard let userData = userData else { return noErr }
-        let appDelegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
-
-        switch hotKeyID.id {
-        case 1:
-          DispatchQueue.main.async { appDelegate.toggleRecording() }
-        case 2:
-          if appDelegate.audioRecorder.isRecording {
-            DispatchQueue.main.async { appDelegate.cancelRecording() }
-          } else if appDelegate.isTranscribing {
-            DispatchQueue.main.async { appDelegate.cancelTranscriptionAction() }
-          }
-        case 3:
-          if appDelegate.audioRecorder.isRecording {
-            DispatchQueue.main.async { appDelegate.stopRecordingAndTranscribe() }
-          }
-        default:
-          break
-        }
-        return noErr
-      },
-      1,
-      &eventType,
-      Unmanaged.passUnretained(self).toOpaque(),
-      nil
-    )
-
-    var hotKeyID = EventHotKeyID()
-    hotKeyID.signature = OSType(0x766F_7878)  // 'voxx'
-    hotKeyID.id = 1
-
-    RegisterEventHotKey(
-      UInt32(kVK_ANSI_R),
-      UInt32(cmdKey | shiftKey),
-      hotKeyID,
-      GetApplicationEventTarget(),
-      0,
-      &hotKeyRef
-    )
-  }
-
   // MARK: - Recording control
 
   @objc func toggleRecording() {
     guard SettingsManager.shared.hasAPIKey() else {
+      // The start attempt dies here, so the press that stamped a pending
+      // gesture must not haunt a later (e.g. menu-started) recording.
+      hotKeyGesture.recordingDidEnd()
       statusWindow?.showError("Please configure API key in Settings")
       statusWindow?.hide(after: 2.5)
       return
@@ -151,7 +95,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       switch result {
       case .success:
         self?.showFoxfire(.listening)
+        // A fast tap's release may have already come and gone; in hold mode
+        // the recording must not stay latched.
+        self?.settleHoldToTalkGesture()
       case .failure(let error):
+        self?.hotKeyGesture.recordingDidEnd()
         self?.cleanupRecording()
         self?.recordingStartTime = nil
         self?.setIconState(.error)
@@ -171,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func stopRecording() {
     let recordingDuration = recordingStartTime.map { Date().timeIntervalSince($0) }
     recordingStartTime = nil
+    hotKeyGesture.recordingDidEnd()
     // Enter is done, but Esc stays live so the user can cancel the transcription.
     unregisterEnterHotKey()
     clearDurationGuards()
@@ -195,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc func cancelRecording() {
     recordingStartTime = nil
+    hotKeyGesture.recordingDidEnd()
     cleanupRecording()
     audioRecorder.cancelRecording()
     setIconState(.idle)
@@ -313,60 +263,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     recordingStopItem?.cancel()
     recordingWarnItem = nil
     recordingStopItem = nil
-  }
-
-  private func registerRecordingHotKeys() {
-    registerEscHotKey()
-    registerEnterHotKey()
-  }
-
-  private func registerEscHotKey() {
-    guard escHotKeyRef == nil else { return }
-    var escKeyID = EventHotKeyID()
-    escKeyID.signature = OSType(0x766F_7865)  // 'voxe'
-    escKeyID.id = 2
-    RegisterEventHotKey(
-      UInt32(kVK_Escape),
-      0,
-      escKeyID,
-      GetApplicationEventTarget(),
-      0,
-      &escHotKeyRef
-    )
-  }
-
-  private func registerEnterHotKey() {
-    guard enterHotKeyRef == nil else { return }
-    var enterKeyID = EventHotKeyID()
-    enterKeyID.signature = OSType(0x766F_7872)  // 'voxr'
-    enterKeyID.id = 3
-    RegisterEventHotKey(
-      UInt32(kVK_Return),
-      0,
-      enterKeyID,
-      GetApplicationEventTarget(),
-      0,
-      &enterHotKeyRef
-    )
-  }
-
-  private func unregisterRecordingHotKeys() {
-    unregisterEscHotKey()
-    unregisterEnterHotKey()
-  }
-
-  private func unregisterEscHotKey() {
-    if let ref = escHotKeyRef {
-      UnregisterEventHotKey(ref)
-      escHotKeyRef = nil
-    }
-  }
-
-  private func unregisterEnterHotKey() {
-    if let ref = enterHotKeyRef {
-      UnregisterEventHotKey(ref)
-      enterHotKeyRef = nil
-    }
   }
 
   // MARK: - Transcription
@@ -580,7 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       Powered by OpenAI Whisper API
 
       Shortcuts:
-      Start recording: ⌘⇧R
+      Record: ⌘⇧R — tap to toggle, hold to talk
       Accept (transcribe): Enter
       Cancel: Esc
       """

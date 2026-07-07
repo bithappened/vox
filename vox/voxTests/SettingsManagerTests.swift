@@ -129,6 +129,23 @@ final class SettingsManagerTests: XCTestCase {
     XCTAssertNil(defaults.string(forKey: "vox_api_key"))
   }
 
+  // MARK: - Hotkey behavior
+
+  func testGetHotkeyBehavior_Default_IsAuto() {
+    XCTAssertEqual(manager.getHotkeyBehavior(), .auto)
+  }
+
+  func testSaveHotkeyBehavior_RoundTrips() {
+    manager.saveHotkeyBehavior(.hold)
+    XCTAssertEqual(manager.getHotkeyBehavior(), .hold)
+    XCTAssertEqual(defaults.string(forKey: "vox_hotkey_behavior"), "hold")
+  }
+
+  func testGetHotkeyBehavior_UnknownRawValue_FallsBackToAuto() {
+    defaults.set("double_tap", forKey: "vox_hotkey_behavior")
+    XCTAssertEqual(manager.getHotkeyBehavior(), .auto)
+  }
+
   // MARK: - Edge cases
 
   func testSaveAndRetrieve_ComplexWhitespace() {

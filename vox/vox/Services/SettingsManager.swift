@@ -42,6 +42,29 @@ enum StatusWindowPosition: String, CaseIterable {
   }
 }
 
+/// How the ⌘⇧R hotkey interprets presses and releases.
+enum HotkeyBehavior: String, CaseIterable {
+  case auto
+  case toggle
+  case hold
+
+  var displayName: String {
+    switch self {
+    case .auto: return "Tap or Hold"
+    case .toggle: return "Tap to Toggle"
+    case .hold: return "Hold to Talk"
+    }
+  }
+
+  var description: String {
+    switch self {
+    case .auto: return "Tap to start and stop, or hold and release to dictate in one gesture."
+    case .toggle: return "Tap starts, tap stops — releasing the keys does nothing."
+    case .hold: return "Records only while held; release transcribes, a quick tap cancels."
+    }
+  }
+}
+
 /// Manages app settings.
 ///
 /// Non-sensitive preferences live in UserDefaults; the API key lives in the Keychain.
@@ -57,6 +80,7 @@ final class SettingsManager {
   private let transcriptionModelKey = "vox_transcription_model"
   private let animationStyleKey = "vox_recording_animation_style"
   private let indicatorSizeKey = "vox_recording_indicator_size"
+  private let hotkeyBehaviorKey = "vox_hotkey_behavior"
 
   // Legacy key used by versions prior to Keychain migration.
   private let legacyAPIKeyKey = "vox_api_key"
@@ -159,6 +183,20 @@ final class SettingsManager {
     // the raw value "voice_wave" still maps to the current Foxfire case.
     if raw == "edge_aura" { return .foxfire }
     return RecordingAnimationStyle(rawValue: raw) ?? .tinyRobot
+  }
+
+  // MARK: - Hotkey behavior
+
+  func saveHotkeyBehavior(_ behavior: HotkeyBehavior) {
+    defaults.set(behavior.rawValue, forKey: hotkeyBehaviorKey)
+  }
+
+  /// Returns `.auto` by default (tap toggles, hold is push-to-talk).
+  func getHotkeyBehavior() -> HotkeyBehavior {
+    guard let raw = defaults.string(forKey: hotkeyBehaviorKey),
+      let behavior = HotkeyBehavior(rawValue: raw)
+    else { return .auto }
+    return behavior
   }
 
   // MARK: - Recording indicator size
