@@ -20,9 +20,24 @@ vox styles come in two shapes: **character** (Rover Buddy, Black Hole — a Canv
 7. **`IndicatorSize`**: character styles scale with it (`isCharacter` gates this in `StatusWindow.swift` and the size submenu); ambient styles ignore it. Floating characters declare their own chip headroom (see `floatingLayout`).
 8. **Accessibility**: `.accessibilityLabel` per phase, and a real `reduceMotion` accommodation (calmer ≠ disabled — see `RoverBuddyContent.motion()`'s early return and R8's calm-mode parameters).
 
+## Phase-swap continuity (CA-layer characters)
+
+SwiftUI swaps the indicator view at **every** phase change, so a CA-layer style that rebuilds its layers naively teleports everything home on each transition ("a whole different swarm" — a real user report). Three rules keep it seamless:
+
+1. **Anchor every repeating animation to a shared media-time epoch** — `private static let choreographyEpoch = CACurrentMediaTime()` on the view class, `anim.beginTime = Self.choreographyEpoch` on each repeating animation. Position/opacity become pure functions of absolute time, so a rebuilt view lands exactly where the old one was. (Canvas characters get this for free: they draw from wall-clock `time`.)
+2. **Session state lives outside the view** — generated content in a shared model (`ConstellationField.shared`), continuous inputs in statics (`FirefliesView.sharedEnergy` feeds the gather lean); a fresh view re-applies them un-animated at build.
+3. **Freeze before you retarget** — when replacing a running animation (blink → cascade, twinkle → dim), copy `presentation()?.opacity` into the model inside a disabled transaction, *then* remove the animation and glide to the new value. Removing an animation snaps to the model otherwise.
+
 ## Craft bar
 
 Rover, Black Hole, and Aurora set the standard: real shadows/lighting and a grounding element on characters (rim, bounce, ambient occlusion, Black Hole's space-backing pocket), organic decorrelated motion on ambients. A new style must not read as programmer art. Design tokens: warm palettes, `plusLighter` additive glow for light effects (give it something dark to glow against — additive light washes out over light desktops), `.continuous` rounded rects. Verify against renders: a temporary XCTest that snapshots the view to PNGs (over light AND dark stand-in backgrounds) beats guessing — see AuroraTests for the view-hosting pattern; strokes drawn as many short additive segments bead at the seams, so build continuous paths.
+
+Hard-won specifics from the 2026-07-07 craft pass:
+
+- **No uniform outlines.** A plain stroked circle/ellipse reads as debug geometry the instant it ships (the Black Hole's old photon ring and precession ellipse). Rings get conic-gradient shading so brightness follows the light source; ribbons get along-path linear gradients so tips melt to nothing before any stroke cap shows.
+- **CA layers are not paint.** A `CALayer` disc with a border reads as a button; `shadowColor` glow never reads as light. Pre-render sprites into `CGImage`s (radial gradients: ink seat → halo → hot core) and set them as `contents` — swap contents inside a transaction and CA crossfades the tint for free.
+- **No stray dots.** Any accent that orbits (knots, sparks, glints) must ride the *same* parametric curve as the paint and clamp to the luminous zones; scale accent alpha by activity² so quiet states don't leave a lone pinprick floating in space.
+- **Done states are exhales, not fireworks.** Success reads as one soft bloom + a single traveling glint that settles, on geometry the physics already owns — never new spikes/jets bolted on.
 
 ## Tests
 

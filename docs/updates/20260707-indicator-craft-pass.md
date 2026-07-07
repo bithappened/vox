@@ -1,0 +1,107 @@
+# 2026-07-07 — Indicator craft pass: Black Hole, Constellation, Fireflies
+
+**Commit:** `1093a7d` on `recording-indicator-polish` (docs follow-up in the next commit). Not pushed.
+
+## Why
+
+User verdict on the shipped characters (with screenshots): the Black Hole had a visible
+"circle that envelops the thing" and a done state that was "not subtle at all";
+Constellation and Fireflies "don't look great". Standing bar: *build a product worth
+paying money for.* Mid-session addition: fireflies phase changes felt like "a whole
+different swarm" — jumpy, not seamless.
+
+## What shipped
+
+### Black Hole (`BlackHole.swift`)
+
+- **The enveloping circle** was two artifacts: a full stroked precession ellipse drawn
+  during transcribing (deleted) and a uniform hairline photon ring (now conic-shaded —
+  brightness follows the disk plane: beamed left, dark under the band, near-invisible
+  crown — so it reads as light, never as an outline).
+- **The eye problem**: the old lensed arc floated as an "eyebrow" over a "lid," closing
+  an almond. The far side is now a tight *circular* halo whose ends dive below the disk
+  plane and bury inside the band's glow at the shadow's flanks (`lensedPoint`) — halo +
+  band is the actual Gargantua figure; the composition's outer tips belong to the band
+  alone. Power-law ellipse→dome blends were tried and rejected: they leave quasi-straight
+  flanks that re-close the almond.
+- **The band** is a 9-orbit stack with geometrically decaying weight; Doppler asymmetry
+  and tip taper live in one along-ribbon linear gradient (`ribbonStops`), with early-zero
+  dead zones so shorter inner orbits' round caps can't scallop the tips. Outer haze
+  orbits use a thinned receding tail so the right tip stays a slim ribbon on white.
+- **The done state**: jets deleted. Landing = one champagne ring bloom (~1 s envelope,
+  `landingPulse`) + a single glint lap around the ring (conic trail, eased), settling to
+  a contented ember (`activity` 0.55 + pulse). Reduce Motion: light-only fade, no lap.
+- Knots (front/back spots) ride the real curves, clamp to luminous zones
+  (0.14π–0.86π front; halo param back), and dim with activity² — no stray dots.
+- Menu copy and success accessibility label updated (no more jets).
+
+### Constellation (`Constellation.swift`)
+
+- Stars are pre-rendered **sprites** (ink seat → halo → hot core; diffraction cross on
+  primaries; 3 size tiers) instead of bordered CALayer discs. Phase tint = sprite swap
+  inside a transaction (CA crossfades contents).
+- Chart lines: thinner ink/light pair with near-matched widths (no tram-tracks on
+  white), **inset short of the stars** so the figure connects glows without stabbing
+  through them.
+- Decorrelated twinkle (epoch-anchored, see below); comet gained a dimmer trailer and a
+  model-space start position (snapshots used to render it at the origin); comet is
+  explicitly cleared on phase exit.
+- `closeLoop()` prefers a seam that doesn't pass within 0.07 unit-space of a third star
+  (fallback preserves the old farthest-pair guarantee, so tests hold).
+
+### Fireflies (`Fireflies.swift`)
+
+- **Lantern sprites** (saturated amber body + hot core — the mid-tones survive white
+  desktops) on ink bodies; the lamp is on the **abdomen** (`rotateAuto` makes local +x
+  the flight direction — the old build had it on the nose).
+- Three depth tiers (scale/brightness/loop radius), an additive bob so nobody flies a
+  clean ellipse, firefly blink waveform (fast bloom, slow fade, long dark).
+- Transcribing tell: blink **cascades** around the swarm ordered by angle (a word being
+  passed along). Success: synchronized flash + scale pop. Error: freeze-dim + half-tempo
+  (container `speed`), unchanged concept.
+
+### Continuity (the "different swarm" fix — applies to both CA styles)
+
+SwiftUI swaps the indicator view every phase change. Three mechanisms make the swap
+invisible; they're now documented in the `vox-new-indicator-style` skill:
+
+1. All repeating animations anchor `beginTime` to a process-wide
+   `choreographyEpoch = CACurrentMediaTime()` → positions/opacities are functions of
+   absolute time; a rebuilt view lands on the exact same swarm/sky mid-wingbeat.
+2. Voice energy is session-scoped (`FirefliesView.sharedEnergy`); a fresh view re-applies
+   the gather lean un-animated, then relaxes it deliberately (0.6 s) when listening ends.
+3. Every animation handoff freezes `presentation()` into the model before
+   `removeAnimation` (blink→cascade, →flash, →error dim, twinkle→dim) — no snaps.
+
+## Verification
+
+- `make check` — clean; only the pre-existing AppDelegate type-body ratchet remains.
+- `make test` — 91 tests, 0 failures.
+- Render QA (extended): Black Hole success sampled at three ages (bloom / lap /
+  settled); transcribing at two glint positions; Constellation + Fireflies now cover
+  transcribing and success over both backdrops. All styles/phases eyeballed over the
+  near-white and dark stand-ins.
+- Live: full flow driven synthetically (⌘⇧R → transcribe → clipboard verified) with
+  Black Hole recording/transcribing observed over a white page; Constellation and
+  Fireflies observed recording; fireflies observed across the Enter transition.
+
+**Not exercised** (needs a human or menu AX): mid-recording style switching from the
+menu; Reduce Motion live feel (code paths reviewed, calm variants implemented); Black
+Hole landing judged at 60 fps by eye.
+
+## Housekeeping / state
+
+- App left **running** with **Fireflies** selected (`vox_recording_animation_style`;
+  was `tiny_robot` — user was mid-testing the transition fix).
+- Test transcriptions overwrote the user clipboard twice and left two entries in
+  history (room audio).
+- Observed during testing, pre-existing, not a defect of this change: the floating
+  panel plants itself per-recording on the active screen, so captures across a Space
+  switch show it at different x. Worth a look only if it bothers in daily use.
+
+## Next candidates
+
+- VU Deck craft pass (untouched this round; same sprite/gradient toolkit applies).
+- Merge `recording-indicator-polish` → `main` once the live feel-check passes.
+- If the panel-per-screen placement above annoys: follow `computeOrigin` in
+  `StatusWindow.swift`.
