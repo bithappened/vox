@@ -28,7 +28,6 @@ final class AuroraView: NSView {
   private var lobes: [LobeLayers] = []
   private var horizonSoft = CAGradientLayer()
   private var horizonCore = CAGradientLayer()
-  private var crest = CAGradientLayer()
   private var builtSize: CGSize = .zero
   private var phase: IndicatorPhase = .listening
   private var energy: CGFloat = 0
@@ -53,8 +52,11 @@ final class AuroraView: NSView {
   }
 
   func stop() {
-    for lobe in lobes { lobe.gradient.removeAllAnimations() }
-    crest.removeAllAnimations()
+    for lobe in lobes {
+      lobe.gradient.removeAllAnimations()
+      lobe.container.removeAllAnimations()
+    }
+    horizonCore.removeAllAnimations()
   }
 
   func setPhase(_ newPhase: IndicatorPhase) {
@@ -112,15 +114,6 @@ final class AuroraView: NSView {
 
       if !reduceMotion { addIdleMotion(to: gradient, spec: spec, in: size) }
     }
-
-    // Success crest — hidden until it sweeps the perimeter.
-    let crestR = max(size.width, size.height) * 0.12
-    crest.type = .radial
-    crest.frame = CGRect(x: 0, y: 0, width: crestR * 2, height: crestR * 2)
-    crest.startPoint = CGPoint(x: 0.5, y: 0.5)
-    crest.endPoint = CGPoint(x: 1, y: 1)
-    crest.opacity = 0
-    root.addSublayer(crest)
   }
 
   /// Idle drift + breathing, decorrelated per lobe by its spec periods. These
@@ -159,7 +152,7 @@ final class AuroraView: NSView {
     phase = newPhase
     energy = AuroraChoreography.energyTarget(for: newPhase, level: energy)
     retarget(duration: initial ? 0 : 0.5, recolor: true)
-    if newPhase == .success && old != .success { runCrest() }
+    if newPhase == .success && old != .success { runSurge() }
   }
 
   /// Pushes the current phase palette + energy into the layer model inside a
@@ -202,17 +195,14 @@ final class AuroraView: NSView {
     CATransaction.commit()
   }
 
-  /// One bright crest sweeps the screen perimeter — the success signature.
-  /// Reduce Motion gets a calm full-edge pulse instead of the traveling light.
-  private func runCrest() {
-    let palette = AuroraChoreography.palette(for: .success)
-    let gold = palette[1]
-    crest.colors = [
-      gold.withAlphaComponent(0.85).cgColor,
-      gold.withAlphaComponent(0.25).cgColor,
-      gold.withAlphaComponent(0).cgColor]
-    crest.locations = [0, 0.4, 1]
-
+  /// The landing: the curtain itself surges — a heartbeat that starts under
+  /// the middle of the horizon and rolls outward through light that is
+  /// already there, then exhales back to rest. Nothing races the perimeter;
+  /// real aurorae brighten in place. The surge waits for the gold recolor to
+  /// land (0.45 s), so each one-shot starts exactly on its resting value —
+  /// no snap on entry, and the settle-back is masked by the window's fade.
+  /// Reduce Motion keeps the calm full-curtain lift instead.
+  private func runSurge() {
     guard !reduceMotion else {
       CATransaction.begin()
       CATransaction.setAnimationDuration(0.6)
@@ -221,31 +211,48 @@ final class AuroraView: NSView {
       return
     }
 
-    let inset: CGFloat = 6
-    let path = CGMutablePath()
-    let rect = bounds.insetBy(dx: inset, dy: inset)
-    path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-    path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-    path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-    path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-    path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
-    path.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+    let now = CACurrentMediaTime()
+    let settle = 0.45
+    let e = AuroraChoreography.energyTarget(for: .success, level: 0)
+    let height = AuroraChoreography.curtainHeightScale(for: .success)
+    let ease = [CAMediaTimingFunction(name: .easeOut),
+                CAMediaTimingFunction(name: .easeInEaseOut)]
 
-    let travel = CAKeyframeAnimation(keyPath: "position")
-    travel.path = path
-    travel.duration = 1.05
-    travel.calculationMode = .paced
-    travel.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    for lobe in lobes {
+      let delay: TimeInterval
+      switch lobe.spec.edge {
+      case .bottom: delay = abs(Double(lobe.spec.along) - 0.5) * 0.55
+      case .left, .right: delay = 0.36 + Double(lobe.spec.along) * 0.18
+      }
+      let rest = Float(lobe.spec.baseOpacity * (0.45 + 0.75 * e))
+      let swell = height * (0.85 + 0.35 * e)
 
-    let fade = CAKeyframeAnimation(keyPath: "opacity")
-    fade.values = [0, 1, 1, 0]
-    fade.keyTimes = [0, 0.12, 0.82, 1]
-    fade.duration = 1.05
+      let beat = CAKeyframeAnimation(keyPath: "opacity")
+      beat.values = [rest, min(1, rest * 1.35 + 0.10), rest]
+      beat.keyTimes = [0, 0.24, 1]
+      beat.duration = 1.2
+      beat.timingFunctions = ease
+      beat.beginTime = now + settle + delay
+      lobe.container.add(beat, forKey: "aurora.surge")
 
-    let group = CAAnimationGroup()
-    group.animations = [travel, fade]
-    group.duration = 1.05
-    crest.add(group, forKey: "aurora.crest")
+      let rise = CAKeyframeAnimation(keyPath: "transform.scale.y")
+      rise.values = [swell, swell * 1.10, swell]
+      rise.keyTimes = [0, 0.24, 1]
+      rise.duration = 1.2
+      rise.timingFunctions = ease
+      rise.beginTime = now + settle + delay
+      lobe.container.add(rise, forKey: "aurora.surgeRise")
+    }
+
+    // The horizon answers under the first beat.
+    let horizonRest = Float(0.45 + 0.55 * e)
+    let answer = CAKeyframeAnimation(keyPath: "opacity")
+    answer.values = [horizonRest, min(1, horizonRest + 0.22), horizonRest]
+    answer.keyTimes = [0, 0.24, 1]
+    answer.duration = 1.2
+    answer.timingFunctions = ease
+    answer.beginTime = now + settle
+    horizonCore.add(answer, forKey: "aurora.surge")
   }
 }
 

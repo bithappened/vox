@@ -70,7 +70,7 @@ final class AuroraTests: XCTestCase {
     let view = AuroraView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
     view.start(phase: .listening)
     XCTAssertGreaterThan(view.layer?.sublayers?.count ?? 0, 6,
-                         "curtain, horizon, and crest layers should exist")
+                         "curtain and horizon layers should exist")
     for i in 0..<120 {
       view.setLevel(Float((sin(Double(i) * 0.3) + 1) / 2))
     }
