@@ -32,6 +32,9 @@ final class StatusViewModel: ObservableObject {
   @Published var samples: [AudioSample] = []
   @Published var animationStyle: RecordingAnimationStyle = .tinyRobot
   @Published var indicatorSize: IndicatorSize = .medium
+  /// A short-lived message (e.g. the long-recording warning) that briefly
+  /// replaces the recording caption without disturbing the flow state.
+  @Published var transientNotice: String?
   private var lastSamplePruneTime: TimeInterval = 0
 
   /// Append a new audio sample, dropping anything older than `historyWindow`.
@@ -110,12 +113,19 @@ struct CompactStatusView: View {
       EmptyView()
     case .recording(let startTime):
       captionContainer {
-        TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { timeline in
-          Text(formatDuration(timeline.date.timeIntervalSince(startTime)))
-            .font(.system(size: 12, weight: .medium, design: .monospaced))
-            .foregroundStyle(.primary)
-            .monospacedDigit()
+        if let notice = viewModel.transientNotice {
+          Text(notice)
+            .font(captionFont)
+            .foregroundStyle(Color(nsColor: .systemOrange))
             .fixedSize()
+        } else {
+          TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { timeline in
+            Text(formatDuration(timeline.date.timeIntervalSince(startTime)))
+              .font(.system(size: 12, weight: .medium, design: .monospaced))
+              .foregroundStyle(.primary)
+              .monospacedDigit()
+              .fixedSize()
+          }
         }
       }
     case .transcribing:
@@ -269,7 +279,11 @@ struct CompactStatusView: View {
 
   @ViewBuilder
   private var labelSlot: some View {
-    if labelSlotWidth > 0 {
+    if case .error = viewModel.state {
+      // Errors must read even in Foxfire mode, where this pill is the only
+      // place the message can appear — give the text its natural width.
+      label
+    } else if labelSlotWidth > 0 {
       label
         .opacity(isRecordingState ? 1 : 0)
         .frame(width: labelSlotWidth, alignment: .leading)
@@ -320,6 +334,7 @@ final class StatusWindowController: NSObject {
   private var cancelHandler: (() -> Void)?
   private var isVisible: Bool = false
   private var hideWorkItem: DispatchWorkItem?
+  private var noticeWorkItem: DispatchWorkItem?
   private var lastFittingSize: NSSize = .zero
   private var stateSubscription: AnyCancellable?
   private var styleSubscription: AnyCancellable?
@@ -365,6 +380,7 @@ final class StatusWindowController: NSObject {
     viewModel.animationStyle = SettingsManager.shared.getAnimationStyle()
     viewModel.indicatorSize = SettingsManager.shared.getIndicatorSize()
     viewModel.resetSamples()
+    viewModel.transientNotice = nil
     viewModel.state = .recording(startTime: startTime)
     presentIfNeeded()
   }
@@ -389,6 +405,16 @@ final class StatusWindowController: NSObject {
 
   func appendSample(_ level: Float) {
     viewModel.append(level: level)
+  }
+
+  /// Briefly overlays a notice on the recording caption (e.g. the
+  /// long-recording warning), then restores the timer.
+  func flashNotice(_ text: String, for duration: TimeInterval = 4) {
+    viewModel.transientNotice = text
+    noticeWorkItem?.cancel()
+    let work = DispatchWorkItem { [weak self] in self?.viewModel.transientNotice = nil }
+    noticeWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
   }
 
   func setCancelHandler(_ handler: @escaping () -> Void) {

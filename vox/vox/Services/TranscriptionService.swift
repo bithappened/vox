@@ -5,6 +5,7 @@ enum TranscriptionError: Error, LocalizedError {
   case invalidResponse
   case apiError(String)
   case networkError(Error)
+  case cancelled
 
   var errorDescription: String? {
     switch self {
@@ -14,6 +15,8 @@ enum TranscriptionError: Error, LocalizedError {
       return "API error: \(message)"
     case .networkError(let error):
       return "Network error: \(error.localizedDescription)"
+    case .cancelled:
+      return "Transcription cancelled"
     }
   }
 }
@@ -22,12 +25,26 @@ enum TranscriptionError: Error, LocalizedError {
 final class TranscriptionService {
   private let apiURL = "https://api.openai.com/v1/audio/transcriptions"
 
+  /// Bounded timeouts so a dead network fails visibly instead of hanging.
+  private let session: URLSession = {
+    let config = URLSessionConfiguration.ephemeral
+    config.timeoutIntervalForRequest = 30
+    config.timeoutIntervalForResource = 180
+    return URLSession(configuration: config)
+  }()
+
+  // Flow state is main-thread-confined: `transcribe`, `cancelTranscription`,
+  // and the retry hop all run on main, so no locking is needed.
+  private var currentTask: URLSessionDataTask?
+  private var cancelRequested = false
+
   /// Get current model from settings
   private var model: String {
     SettingsManager.shared.getTranscriptionModel().rawValue
   }
 
-  /// Transcribes audio file using OpenAI Whisper API
+  /// Transcribes audio file using OpenAI Whisper API. Call on the main thread;
+  /// the completion may arrive on any queue.
   func transcribe(audioURL: URL, completion: @escaping (Result<String, Error>) -> Void) {
     guard let apiKey = validateAndGetAPIKey() else {
       completion(
@@ -36,11 +53,19 @@ final class TranscriptionService {
     }
 
     do {
+      cancelRequested = false
       let request = try createRequest(apiKey: apiKey, audioURL: audioURL)
-      executeRequest(request, completion: completion)
+      executeRequest(request, allowRetry: true, completion: completion)
     } catch {
       completion(.failure(error))
     }
+  }
+
+  /// Cancels the in-flight transcription, if any; its completion receives
+  /// `TranscriptionError.cancelled`. Main thread only.
+  func cancelTranscription() {
+    cancelRequested = true
+    currentTask?.cancel()
   }
 
   /// Validates and retrieves API key from storage
@@ -75,14 +100,31 @@ final class TranscriptionService {
     return request
   }
 
-  /// Executes the network request and handles response
+  /// Executes the network request, retrying once on transient network failures
+  /// (never on API errors or cancellation).
   private func executeRequest(
     _ request: URLRequest,
+    allowRetry: Bool,
     completion: @escaping (Result<String, Error>) -> Void
   ) {
-    let task = URLSession.shared.dataTask(with: request) { data, _, error in
+    let task = session.dataTask(with: request) { data, _, error in
       if let error = error {
-        completion(.failure(TranscriptionError.networkError(error)))
+        if (error as? URLError)?.code == .cancelled {
+          completion(.failure(TranscriptionError.cancelled))
+          return
+        }
+        guard allowRetry else {
+          completion(.failure(TranscriptionError.networkError(error)))
+          return
+        }
+        // One retry after a beat self-heals blips without masking real outages.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+          if self.cancelRequested {
+            completion(.failure(TranscriptionError.cancelled))
+          } else {
+            self.executeRequest(request, allowRetry: false, completion: completion)
+          }
+        }
         return
       }
 
@@ -94,6 +136,7 @@ final class TranscriptionService {
       self.parseResponse(data, completion: completion)
     }
 
+    currentTask = task
     task.resume()
   }
 

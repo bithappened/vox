@@ -1,6 +1,6 @@
 # R1 — Recording safety & visible errors
 
-**Status:** todo · **Size:** M · **Depends:** —
+**Status:** done (2026-07-06; interactive QA script still needs a human mic session) · **Size:** M · **Depends:** —
 
 ## Goal
 

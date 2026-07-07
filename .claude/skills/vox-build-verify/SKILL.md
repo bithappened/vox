@@ -18,7 +18,7 @@ swift-format is **advisory** (`make format-check`): the animation files opt out 
 
 ## 2. Tests
 
-`make test` (`swift test`) currently fails from the CLI with an XCTest module-resolution error — a known Swift 6.3 toolchain bug with executable targets, **not your change**. Attempt it anyway: any *other* failure is real. Logic tests can be run in Xcode (open `Package.swift`) when the change touches tested code (`FoxfireEngine`, `SettingsManager`, multipart body, validation). Keep new pure logic testable and add tests alongside.
+`make test` (`swift test`) runs the full XCTest suite and **must pass** (~20 s; the Foxfire engine test dominates). A historical Swift 6.3 module-resolution bug used to break CLI runs — verified fixed as of 2026-07-06; if that exact XCTest module error reappears after a toolchain update, it's the toolchain, not your change (fall back to Xcode via `Package.swift`). Add tests for any new pure logic (stores, parsing, engines) following the isolated-suite pattern in `vox/voxTests/`.
 
 ## 3. Run it for real
 

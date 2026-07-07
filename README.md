@@ -120,7 +120,7 @@ make format-check  # advisory
 
 Unit tests live in `vox/voxTests/` and use isolated UserDefaults suites + an in-memory credential store, so running them never touches your real settings.
 
-> Note: `swift test` from the SwiftPM CLI is currently broken under Swift 6.3 because of an XCTest module-resolution issue specific to executable targets. Run tests through Xcode instead.
+> Note: an earlier Swift 6.3 XCTest module-resolution issue made `swift test` fail from the CLI; as of July 2026 the toolchain runs the suite fine (`make test`). If the module error reappears after a toolchain update, run tests through Xcode instead.
 
 ## API
 

@@ -3,17 +3,27 @@ import Cocoa
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  private var statusItem: NSStatusItem?
+  // Menu construction lives in AppDelegate+Menu.swift; the members it reads
+  // and the @objc actions it targets are intentionally not `private`.
+  var statusItem: NSStatusItem?
   private var statusWindow: StatusWindowController?
   private var foxfireWindow: FoxfireWindowController?
   private var settingsWindow: SettingsWindowController?
   private var historyWindow: HistoryWindowController?
-  private let audioRecorder = AudioRecorder()
+  let audioRecorder = AudioRecorder()
   private let transcriptionService = TranscriptionService()
   private var hotKeyRef: EventHotKeyRef?
   private var escHotKeyRef: EventHotKeyRef?
   private var enterHotKeyRef: EventHotKeyRef?
   private var recordingStartTime: Date?
+  var isTranscribing = false
+  private var recordingWarnItem: DispatchWorkItem?
+  private var recordingStopItem: DispatchWorkItem?
+
+  /// The API rejects audio over 25 MB (~25 min of 128 kbps AAC), so warn as a
+  /// recording approaches the ceiling and stop it before words get lost.
+  private let recordingWarnAfter: TimeInterval = 20 * 60
+  private let recordingHardStopAfter: TimeInterval = 24 * 60
 
   // Flip to true to dump every recording to ~/vox_debug_audio/ and emit verbose logs.
   private let debugMode = false
@@ -40,188 +50,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self?.showWelcome()
       }
     }
-  }
-
-  // MARK: - Menu bar setup
-
-  private func setupMenuBar() {
-    statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    if let button = statusItem?.button {
-      button.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "vox")
-    }
-    rebuildMenu()
-  }
-
-  private func rebuildMenu() {
-    let menu = NSMenu()
-    menu.delegate = self
-
-    if audioRecorder.isRecording {
-      let recordingItem = NSMenuItem(title: "● Recording…", action: nil, keyEquivalent: "")
-      recordingItem.image = NSImage(systemSymbolName: "record.circle.fill", accessibilityDescription: nil)
-      recordingItem.isEnabled = false
-      menu.addItem(recordingItem)
-
-      let cancelItem = NSMenuItem(
-        title: "Cancel Recording",
-        action: #selector(cancelRecording),
-        keyEquivalent: "\u{1B}"
-      )
-      cancelItem.keyEquivalentModifierMask = []
-      cancelItem.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
-      menu.addItem(cancelItem)
-    } else {
-      let recordingItem = NSMenuItem(
-        title: "Start Recording",
-        action: #selector(toggleRecording),
-        keyEquivalent: "r"
-      )
-      recordingItem.keyEquivalentModifierMask = [.command, .shift]
-      recordingItem.image = NSImage(systemSymbolName: "mic.circle.fill", accessibilityDescription: nil)
-      menu.addItem(recordingItem)
-    }
-
-    menu.addItem(.separator())
-
-    let recentEntries = TranscriptionHistory.shared.getEntries().prefix(5)
-    if !recentEntries.isEmpty {
-      menu.addItem(makeSectionHeader("Recent"))
-
-      for entry in recentEntries {
-        let item = NSMenuItem(
-          title: truncateText(entry.text, maxLength: 44),
-          action: #selector(copyRecentTranscription(_:)),
-          keyEquivalent: ""
-        )
-        item.representedObject = entry.text
-        item.toolTip = entry.text
-        item.image = NSImage(systemSymbolName: "text.quote", accessibilityDescription: nil)
-        menu.addItem(item)
-      }
-      menu.addItem(.separator())
-    }
-
-    let historyItem = NSMenuItem(title: "History…", action: #selector(openHistory), keyEquivalent: "h")
-    historyItem.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
-    menu.addItem(historyItem)
-    menu.addItem(.separator())
-
-    let positionMenu = NSMenu()
-    for position in StatusWindowPosition.allCases {
-      let item = NSMenuItem(
-        title: position.displayName,
-        action: #selector(setPosition(_:)),
-        keyEquivalent: ""
-      )
-      item.representedObject = position
-      if position == SettingsManager.shared.getPosition() { item.state = .on }
-      item.image = NSImage(systemSymbolName: "rectangle.inset.filled", accessibilityDescription: nil)
-      positionMenu.addItem(item)
-    }
-    let positionItem = NSMenuItem(title: "Status Position", action: nil, keyEquivalent: "")
-    positionItem.image = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: nil)
-    positionItem.submenu = positionMenu
-    menu.addItem(positionItem)
-
-    let modelMenu = NSMenu()
-    for model in TranscriptionModel.allCases {
-      let item = NSMenuItem(
-        title: model.displayName,
-        action: #selector(setTranscriptionModel(_:)),
-        keyEquivalent: ""
-      )
-      item.representedObject = model
-      item.toolTip = model.description
-      if model == SettingsManager.shared.getTranscriptionModel() { item.state = .on }
-      item.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
-      modelMenu.addItem(item)
-    }
-    let modelItem = NSMenuItem(title: "Transcription Model", action: nil, keyEquivalent: "")
-    modelItem.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
-    modelItem.submenu = modelMenu
-    menu.addItem(modelItem)
-
-    let animationMenu = NSMenu()
-    animationMenu.addItem(makeSectionHeader("Style"))
-    for style in RecordingAnimationStyle.allCases {
-      let item = NSMenuItem(
-        title: style.displayName,
-        action: #selector(setAnimationStyle(_:)),
-        keyEquivalent: ""
-      )
-      item.representedObject = style
-      item.toolTip = style.menuDescription
-      item.image = imageForAnimationStyle(style)
-      if style == SettingsManager.shared.getAnimationStyle() { item.state = .on }
-      animationMenu.addItem(item)
-    }
-    // Size only affects the Rover character, so it lives here as a nested
-    // section that appears only while Rover Buddy is the active style.
-    if SettingsManager.shared.getAnimationStyle() == .tinyRobot {
-      animationMenu.addItem(makeSectionHeader("Rover Size"))
-      for size in IndicatorSize.allCases {
-        let item = NSMenuItem(
-          title: size.displayName,
-          action: #selector(setIndicatorSize(_:)),
-          keyEquivalent: ""
-        )
-        item.representedObject = size
-        if size == SettingsManager.shared.getIndicatorSize() { item.state = .on }
-        animationMenu.addItem(item)
-      }
-    }
-    let animationItem = NSMenuItem(title: "Animation Style", action: nil, keyEquivalent: "")
-    animationItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
-    animationItem.submenu = animationMenu
-    menu.addItem(animationItem)
-
-    let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-    settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
-    menu.addItem(settingsItem)
-
-    menu.addItem(.separator())
-
-    let aboutItem = NSMenuItem(title: "About vox", action: #selector(showAbout), keyEquivalent: "")
-    aboutItem.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
-    menu.addItem(aboutItem)
-
-    let quitItem = NSMenuItem(title: "Quit vox", action: #selector(quitApp), keyEquivalent: "q")
-    quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
-    menu.addItem(quitItem)
-
-    statusItem?.menu = menu
-  }
-
-  /// A styled section header — the native inset header on macOS 14+, a small
-  /// secondary-label item as a fallback on older systems.
-  private func makeSectionHeader(_ title: String) -> NSMenuItem {
-    if #available(macOS 14.0, *) {
-      return NSMenuItem.sectionHeader(title: title)
-    }
-    let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-    item.isEnabled = false
-    item.attributedTitle = NSAttributedString(
-      string: title,
-      attributes: [
-        .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-        .foregroundColor: NSColor.secondaryLabelColor
-      ])
-    return item
-  }
-
-  private func truncateText(_ text: String, maxLength: Int) -> String {
-    guard text.count > maxLength else { return text }
-    let endIndex = text.index(text.startIndex, offsetBy: maxLength - 1)
-    return String(text[..<endIndex]) + "…"
-  }
-
-  private func imageForAnimationStyle(_ style: RecordingAnimationStyle) -> NSImage? {
-    let symbolName: String
-    switch style {
-    case .tinyRobot: symbolName = "face.smiling"
-    case .foxfire: symbolName = "point.3.connected.trianglepath.dotted"
-    }
-    return NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
   }
 
   // MARK: - Global hotkeys
@@ -254,6 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case 2:
           if appDelegate.audioRecorder.isRecording {
             DispatchQueue.main.async { appDelegate.cancelRecording() }
+          } else if appDelegate.isTranscribing {
+            DispatchQueue.main.async { appDelegate.cancelTranscriptionAction() }
           }
         case 3:
           if appDelegate.audioRecorder.isRecording {
@@ -286,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   // MARK: - Recording control
 
-  @objc private func toggleRecording() {
+  @objc func toggleRecording() {
     guard SettingsManager.shared.hasAPIKey() else {
       statusWindow?.showError("Please configure API key in Settings")
       statusWindow?.hide(after: 2.5)
@@ -308,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     showRecordingStatus(startTime: startTime)
 
     registerRecordingHotKeys()
+    scheduleDurationGuards()
 
     audioRecorder.startRecording { [weak self] result in
       switch result {
@@ -316,13 +147,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       case .failure(let error):
         self?.cleanupRecording()
         self?.recordingStartTime = nil
-        self?.showErrorStatus(error.localizedDescription, hideAfter: 2)
+        // Foxfire first, so the pill's error text orders in front of the veil.
         self?.showFoxfire(.error, hideAfter: 2)
+        self?.showErrorStatus(error.localizedDescription, hideAfter: 2)
       }
     }
   }
 
-  @objc private func stopRecordingAndTranscribe() {
+  @objc func stopRecordingAndTranscribe() {
     guard audioRecorder.isRecording else { return }
     stopRecording()
     rebuildMenu()
@@ -331,23 +163,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func stopRecording() {
     let recordingDuration = recordingStartTime.map { Date().timeIntervalSince($0) }
     recordingStartTime = nil
-    unregisterRecordingHotKeys()
+    // Enter is done, but Esc stays live so the user can cancel the transcription.
+    unregisterEnterHotKey()
+    clearDurationGuards()
 
     audioRecorder.stopRecording { [weak self] result in
       guard let self = self else { return }
       switch result {
       case .success(let audioURL):
+        self.isTranscribing = true
         self.showFoxfire(.transcribing)
         self.showTranscribingStatus()
         self.transcribe(audioURL: audioURL, recordingDuration: recordingDuration)
       case .failure(let error):
+        self.unregisterEscHotKey()
         self.showFoxfire(.error, hideAfter: 2)
         self.showErrorStatus(error.localizedDescription, hideAfter: 2)
       }
     }
   }
 
-  @objc private func cancelRecording() {
+  @objc func cancelRecording() {
     recordingStartTime = nil
     cleanupRecording()
     audioRecorder.cancelRecording()
@@ -355,46 +191,103 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     statusWindow?.hide()
   }
 
+  /// Cancels an in-flight transcription (Esc or the menu item). The recording
+  /// is kept for retry by the transcribe completion's cancelled path.
+  @objc func cancelTranscriptionAction() {
+    guard isTranscribing else { return }
+    transcriptionService.cancelTranscription()
+  }
+
+  /// Re-submits a recording that survived a failed or cancelled transcription.
+  @objc func retryPendingTranscription() {
+    guard !audioRecorder.isRecording, !isTranscribing else { return }
+    guard let pending = PendingRecordingStore.shared.current() else {
+      rebuildMenu()
+      return
+    }
+    isTranscribing = true
+    registerEscHotKey()
+    showFoxfire(.transcribing)
+    showTranscribingStatus()
+    transcribe(audioURL: pending.url, recordingDuration: pending.duration)
+    rebuildMenu()
+  }
+
   private func cleanupRecording() {
     unregisterRecordingHotKeys()
+    clearDurationGuards()
     foxfireWindow?.hide()
   }
 
-  private func registerRecordingHotKeys() {
-    if escHotKeyRef == nil {
-      var escKeyID = EventHotKeyID()
-      escKeyID.signature = OSType(0x766F_7865)  // 'voxe'
-      escKeyID.id = 2
-      RegisterEventHotKey(
-        UInt32(kVK_Escape),
-        0,
-        escKeyID,
-        GetApplicationEventTarget(),
-        0,
-        &escHotKeyRef
-      )
+  private func scheduleDurationGuards() {
+    let warn = DispatchWorkItem { [weak self] in
+      self?.statusWindow?.flashNotice("Long recording — stopping at 24:00")
     }
+    let stop = DispatchWorkItem { [weak self] in
+      guard let self, self.audioRecorder.isRecording else { return }
+      self.stopRecordingAndTranscribe()
+    }
+    recordingWarnItem = warn
+    recordingStopItem = stop
+    DispatchQueue.main.asyncAfter(deadline: .now() + recordingWarnAfter, execute: warn)
+    DispatchQueue.main.asyncAfter(deadline: .now() + recordingHardStopAfter, execute: stop)
+  }
 
-    if enterHotKeyRef == nil {
-      var enterKeyID = EventHotKeyID()
-      enterKeyID.signature = OSType(0x766F_7872)  // 'voxr'
-      enterKeyID.id = 3
-      RegisterEventHotKey(
-        UInt32(kVK_Return),
-        0,
-        enterKeyID,
-        GetApplicationEventTarget(),
-        0,
-        &enterHotKeyRef
-      )
-    }
+  private func clearDurationGuards() {
+    recordingWarnItem?.cancel()
+    recordingStopItem?.cancel()
+    recordingWarnItem = nil
+    recordingStopItem = nil
+  }
+
+  private func registerRecordingHotKeys() {
+    registerEscHotKey()
+    registerEnterHotKey()
+  }
+
+  private func registerEscHotKey() {
+    guard escHotKeyRef == nil else { return }
+    var escKeyID = EventHotKeyID()
+    escKeyID.signature = OSType(0x766F_7865)  // 'voxe'
+    escKeyID.id = 2
+    RegisterEventHotKey(
+      UInt32(kVK_Escape),
+      0,
+      escKeyID,
+      GetApplicationEventTarget(),
+      0,
+      &escHotKeyRef
+    )
+  }
+
+  private func registerEnterHotKey() {
+    guard enterHotKeyRef == nil else { return }
+    var enterKeyID = EventHotKeyID()
+    enterKeyID.signature = OSType(0x766F_7872)  // 'voxr'
+    enterKeyID.id = 3
+    RegisterEventHotKey(
+      UInt32(kVK_Return),
+      0,
+      enterKeyID,
+      GetApplicationEventTarget(),
+      0,
+      &enterHotKeyRef
+    )
   }
 
   private func unregisterRecordingHotKeys() {
+    unregisterEscHotKey()
+    unregisterEnterHotKey()
+  }
+
+  private func unregisterEscHotKey() {
     if let ref = escHotKeyRef {
       UnregisterEventHotKey(ref)
       escHotKeyRef = nil
     }
+  }
+
+  private func unregisterEnterHotKey() {
     if let ref = enterHotKeyRef {
       UnregisterEventHotKey(ref)
       enterHotKeyRef = nil
@@ -410,6 +303,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       guard let self = self else { return }
 
       DispatchQueue.main.async {
+        self.isTranscribing = false
+        // A new recording may have started mid-transcription; its Esc must survive.
+        if !self.audioRecorder.isRecording {
+          self.unregisterEscHotKey()
+        }
+
         switch result {
         case .success(let text):
           let language = SettingsManager.shared.getLanguagePreference()
@@ -424,7 +323,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
           self.showSuccessStatus("Copied", hideAfter: 1.4)
           self.showFoxfire(.success, hideAfter: 1.4)
-          self.rebuildMenu()
+
+          // A successful retry consumed the kept recording; a normal success
+          // has no further use for the temp file.
+          if PendingRecordingStore.shared.current()?.path == audioURL.path {
+            PendingRecordingStore.shared.clear()
+          } else {
+            try? FileManager.default.removeItem(at: audioURL)
+          }
 
           if self.debugMode {
             debugLog("Transcription: \"\(text)\"")
@@ -434,8 +340,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           }
 
         case .failure(let error):
-          self.showErrorStatus(error.localizedDescription, hideAfter: 2.4)
-          self.showFoxfire(.error, hideAfter: 2.4)
+          // The words survive every failure: park the audio and offer a retry.
+          PendingRecordingStore.shared.keep(audioURL: audioURL, duration: recordingDuration)
+
+          if case TranscriptionError.cancelled = error {
+            self.statusWindow?.hide()
+            self.foxfireWindow?.hide()
+          } else {
+            // Foxfire first, so the pill's error text orders in front of the veil.
+            self.showFoxfire(.error, hideAfter: 2.4)
+            self.showErrorStatus(error.localizedDescription, hideAfter: 2.4)
+          }
+
           if self.debugMode {
             debugLog("Transcription error: \(error.localizedDescription)")
             if let debugURL = debugURL {
@@ -444,7 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           }
         }
 
-        try? FileManager.default.removeItem(at: audioURL)
+        self.rebuildMenu()
       }
     }
   }
@@ -469,7 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   // MARK: - Menu actions
 
-  @objc private func copyRecentTranscription(_ sender: NSMenuItem) {
+  @objc func copyRecentTranscription(_ sender: NSMenuItem) {
     guard let text = sender.representedObject as? String else { return }
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(text, forType: .string)
@@ -478,19 +394,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     showFoxfire(.success, hideAfter: 1)
   }
 
-  @objc private func setPosition(_ sender: NSMenuItem) {
+  @objc func setPosition(_ sender: NSMenuItem) {
     guard let position = sender.representedObject as? StatusWindowPosition else { return }
     SettingsManager.shared.savePosition(position)
     rebuildMenu()
   }
 
-  @objc private func setTranscriptionModel(_ sender: NSMenuItem) {
+  @objc func setTranscriptionModel(_ sender: NSMenuItem) {
     guard let model = sender.representedObject as? TranscriptionModel else { return }
     SettingsManager.shared.saveTranscriptionModel(model)
     rebuildMenu()
   }
 
-  @objc private func setAnimationStyle(_ sender: NSMenuItem) {
+  @objc func setAnimationStyle(_ sender: NSMenuItem) {
     guard let style = sender.representedObject as? RecordingAnimationStyle else { return }
     SettingsManager.shared.saveAnimationStyle(style)
     statusWindow?.viewModel.animationStyle = style
@@ -510,7 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     rebuildMenu()
   }
 
-  @objc private func setIndicatorSize(_ sender: NSMenuItem) {
+  @objc func setIndicatorSize(_ sender: NSMenuItem) {
     guard let size = sender.representedObject as? IndicatorSize else { return }
     SettingsManager.shared.saveIndicatorSize(size)
     statusWindow?.viewModel.indicatorSize = size
@@ -549,11 +465,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     statusWindow?.hide(after: delay)
   }
 
+  /// Errors always show the pill — even over Foxfire, whose red tint alone
+  /// can't tell the user what went wrong. Show Foxfire first; the pill's
+  /// order-front then puts the text above the veil.
   private func showErrorStatus(_ message: String, hideAfter delay: TimeInterval) {
-    guard !isFoxfireStyle else {
-      statusWindow?.hide()
-      return
-    }
     statusWindow?.showError(message)
     statusWindow?.hide(after: delay)
   }
@@ -569,15 +484,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  @objc private func openSettings() {
+  @objc func openSettings() {
     settingsWindow?.show()
   }
 
-  @objc private func openHistory() {
+  @objc func openHistory() {
     historyWindow?.show()
   }
 
-  @objc private func showAbout() {
+  @objc func showAbout() {
     let alert = NSAlert()
     alert.messageText = "vox"
     alert.informativeText = """
@@ -596,7 +511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     alert.runModal()
   }
 
-  @objc private func quitApp() {
+  @objc func quitApp() {
     NSApp.terminate(nil)
   }
 
@@ -625,13 +540,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     unregisterRecordingHotKeys()
     cleanupRecording()
-  }
-}
-
-// MARK: - NSMenuDelegate
-
-extension AppDelegate: NSMenuDelegate {
-  func menuWillOpen(_ menu: NSMenu) {
-    rebuildMenu()
   }
 }

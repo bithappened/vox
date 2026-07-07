@@ -18,7 +18,7 @@ Sizes: **S** ≈ under an hour, **M** ≈ one focused session, **L** = phased ac
 | ID  | Title                                        | Size | Depends on          | Spec                                        | Status | Notes |
 |-----|----------------------------------------------|------|---------------------|---------------------------------------------|--------|-------|
 | R0  | Agentic setup (docs, skills, commands)       | M    | —                   | —                                            | done   | 2026-07-06 — this document set |
-| R1  | Recording safety & visible errors            | M    | —                   | [R1](specs/R1-recording-safety.md)           | todo   | |
+| R1  | Recording safety & visible errors            | M    | —                   | [R1](specs/R1-recording-safety.md)           | done   | 2026-07-06 — all five changes shipped + menu extracted to AppDelegate+Menu.swift; unit-tested; interactive QA (mic/Wi-Fi flows) still needs a human run |
 | R2  | Hold-to-talk (push-to-talk hotkey)           | M    | —                   | [R2](specs/R2-hold-to-talk.md)               | todo   | |
 | R3  | Live menu-bar icon                           | S    | —                   | [R3](specs/R3-live-menu-bar-icon.md)         | todo   | |
 | R4  | Insert at cursor (opt-in)                    | M    | —                   | [R4](specs/R4-insert-at-cursor.md)           | todo   | |
@@ -38,7 +38,7 @@ R1 → R2 → R3 → R4 → R5 → R6 → R7 → R8 → R9 → R10, with R11 ite
 
 ## Definition of done (every item)
 
-- `make check` and `make build` pass; `make test` attempted (known CLI failure is acceptable — see CLAUDE.md).
+- `make check`, `make build`, and `make test` pass (see CLAUDE.md for the historical CLI-test caveat).
 - The spec's QA script passes against the running app (`make rerun`).
 - Both animation styles verified when the change touches recording flow, indicators, or windows.
 - No new accessibility-permission requirement in the default path; Reduce Motion respected; persisted raw values stable.

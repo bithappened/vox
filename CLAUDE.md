@@ -13,7 +13,7 @@ vox is a macOS menu-bar voice-capture + transcription app: Swift / SwiftUI / App
 - `make build` — debug build. `make rerun` — kill running vox, build, relaunch (use this after changes).
 - `make check` — the enforced SwiftLint gate; must pass before finishing any change. One pre-existing warning is expected (AppDelegate type-body length — a deliberate ratchet signal; see the comment in `.swiftlint.yml`). Add zero new violations.
 - swift-format is **advisory**: `make format-check` to consult it, but never run blanket `make format` — the animation files carry `// swift-format-ignore-file` on purpose and the repo's continuation style predates the tool. Match surrounding style by eye.
-- `make test` — currently fails from the CLI (Swift 6.3 XCTest module-resolution bug for executable targets). Tests run in Xcode (open `Package.swift`). Attempt it, but treat that specific failure as the known toolchain bug, not your change. Do not restructure the package to "fix" it without asking.
+- `make test` — runs the full XCTest suite from the CLI and must pass (~20 s; the Foxfire engine test dominates). A historical Swift 6.3 module-resolution bug used to break CLI test runs; verified working as of 2026-07-06 — if that exact XCTest module error reappears after a toolchain update, it's the toolchain, not your change (fall back to Xcode via `Package.swift`).
 - `make build-app` / `make install` — release bundle via `scripts/build-app.sh`.
 - `pkill -x vox` — stop the app. `pbpaste` — inspect the clipboard after a transcription.
 
