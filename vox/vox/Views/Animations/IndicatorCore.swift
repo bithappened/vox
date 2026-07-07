@@ -116,6 +116,7 @@ enum IndicatorSize: String, CaseIterable, Identifiable {
   case small
   case medium
   case large
+  case extraLarge = "extra_large"
 
   var id: String { rawValue }
 
@@ -124,6 +125,7 @@ enum IndicatorSize: String, CaseIterable, Identifiable {
     case .small: return "Small"
     case .medium: return "Medium"
     case .large: return "Large"
+    case .extraLarge: return "Extra Large"
     }
   }
 
@@ -133,6 +135,10 @@ enum IndicatorSize: String, CaseIterable, Identifiable {
     case .small: return 0.75
     case .medium: return 1.0
     case .large: return 1.35
+    // The showpiece setting — a character that owns the corner of the
+    // screen. Canvas art is resolution-independent and sprites render at
+    // 2×, so nothing pixelates on the way up.
+    case .extraLarge: return 1.7
     }
   }
 }
