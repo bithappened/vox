@@ -9,7 +9,7 @@ vox styles come in two shapes: **character** (Rover Buddy, Black Hole — a Canv
 
 ## Touch points (all required)
 
-1. **`Views/Animations/IndicatorCore.swift` — `RecordingAnimationStyle`**: add a case with a **brand-new raw value** (kebab/snake like `"murmuration"`). NEVER reuse or repurpose `"voice_wave"`, `"edge_aura"`, `"tiny_robot"`, `"aurora"`, `"black_hole"`, or any past raw value — raw values are persisted in UserDefaults forever (see `SettingsManager.getAnimationStyle`'s migration chain). Fill in `displayName`, `menuDescription` (one evocative sentence — match the existing voice), `recordingFrameSize`/`transcribingFrameSize` (pill-slot size), `accentColor`.
+1. **`Views/Animations/IndicatorCore.swift` — `RecordingAnimationStyle`**: add a case with a **brand-new raw value** (kebab/snake like `"murmuration"`). NEVER reuse or repurpose `"voice_wave"`, `"edge_aura"`, `"tiny_robot"`, `"aurora"`, `"black_hole"`, `"vu_meter"`, `"constellation"`, `"fireflies"`, or any past raw value — raw values are persisted in UserDefaults forever (see `SettingsManager.getAnimationStyle`'s migration chain). Fill in `displayName`, `menuDescription` (one evocative sentence — match the existing voice), `recordingFrameSize`/`transcribingFrameSize` (pill-slot size), `accentColor`.
 2. **The visualization itself** in `Views/Animations/<Name>.swift`:
    - Character shape → follow `RoverBuddy.swift`: fixed design space (`designSize`), `TimelineView(.animation)` driving a `Canvas`, pure `*Content` view taking `time/level/phase/age/reduceMotion/scale`.
    - Ambient shape → follow `Aurora.swift` + `AuroraWindow.swift`: a pure choreography type (layout/palettes/energy — unit-testable) plus a Core Animation view whose idle motion is repeating CAAnimations on the render server and whose voice/phase changes retarget the layer model via short `CATransaction`s. **No per-frame CPU render loop** — the retired Foxfire engine repainted a full-screen CGContext at 60 fps and never held frame rate; don't reintroduce that architecture. Full-screen borderless non-activating panel, `ignoresMouseEvents`, `.canJoinAllSpaces`, and never an opaque veil over the desktop.
@@ -38,6 +38,13 @@ Hard-won specifics from the 2026-07-07 craft pass:
 - **CA layers are not paint.** A `CALayer` disc with a border reads as a button; `shadowColor` glow never reads as light. Pre-render sprites into `CGImage`s (radial gradients: ink seat → halo → hot core) and set them as `contents` — swap contents inside a transaction and CA crossfades the tint for free.
 - **No stray dots.** Any accent that orbits (knots, sparks, glints) must ride the *same* parametric curve as the paint and clamp to the luminous zones; scale accent alpha by activity² so quiet states don't leave a lone pinprick floating in space.
 - **Done states are exhales, not fireworks.** Success reads as one soft bloom + a single traveling glint that settles, on geometry the physics already owns — never new spikes/jets bolted on.
+
+And from the 2026-07-07 wow pass (real star charts + Keplerian Black Hole):
+
+- **Accents may never outshine their paint.** Clamping an accent to the luminous zone is not enough where a brightness law (Doppler d²) peaks exactly where the paint melts — multiply the accent by the paint's own along-path luminance ramp AND a hard melt window before the tip (`ribbonLuminance`/`chordLocation` in BlackHole.swift). Smooth fades double as pop-free entry/exit for anything orbiting into view.
+- **These layer trees are AppKit y-up.** Author unit-space y-up and map `y: unit.y * bounds.height` with NO flip — a `(1 − y)` flip hangs every figure upside down (invisible with generative content, fatal with real charts; it shipped that way once). "Down" motions (sags, drops) are −y.
+- **The canvas's bottom band belongs to the chip unless you claim it.** `chipHeadroom` pulls the caption chip up over the canvas's bottom pixels; art living there (the constellation's name signature) must shrink the style's headroom (12 → 4) or the chip sits on it.
+- **Big style = two files.** Authored data + session model go in a `<Name>Charts.swift`-style pure-logic file (unit-testable); sprites/layers stay in the art file. That's also what holds the 800-line file lint limit.
 
 ## Tests
 
