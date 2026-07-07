@@ -1,6 +1,8 @@
-# 2026-07-07 — Indicator craft pass: Black Hole, Constellation, Fireflies
+# 2026-07-07 — Indicator craft pass: Black Hole, Constellation, Fireflies (+ Aurora landing)
 
-**Commit:** `1093a7d` on `recording-indicator-polish` (docs follow-up in the next commit). Not pushed.
+**Commits, in order, all on `recording-indicator-polish` (not pushed):**
+`1093a7d` the craft pass · `8c634e0` docs/skill · `f3e0d2e` Aurora surge ·
+`657e622` Black Hole fills the stage · (this doc's refresh follows)
 
 ## Why
 
@@ -73,6 +75,30 @@ invisible; they're now documented in the `vox-new-indicator-style` skill:
 3. Every animation handoff freezes `presentation()` into the model before
    `removeAnimation` (blink→cascade, →flash, →error dim, twinkle→dim) — no snaps.
 
+## Same-day follow-ups (user feedback while testing live)
+
+### Aurora: landing surge replaces the perimeter crest (`f3e0d2e`)
+
+User verdict: likes Aurora, dislikes the success light "tracing the edge of the
+screen." `runCrest()` (a gradient blob racing the full perimeter in 1.05 s) is gone —
+layer, path, and all. New `runSurge()`: success recolors to gold as before (0.5 s
+glide), then each bottom lobe crests **in place** — opacity + height one-shots
+staggered by `|along − 0.5|` so a single heartbeat rolls outward from the center of
+the horizon; sides follow; the horizon core answers under the first beat; everything
+exhales back to the success resting values (which the window fade then masks). Each
+one-shot's first keyframe equals the layer's resting model value and begins after the
+recolor lands, so nothing snaps. Reduce Motion keeps the previous calm full-curtain
+lift. Model state is untouched → RenderQA snapshots are unchanged by design.
+
+### Black Hole: fill the stage (`657e622`)
+
+User: "make it bigger, more prominent — the animation is starting to look better."
+Core geometry scaled ~18% (rHole 15.5→18.3, diskA 54→63.5, diskB 14.5→17.1, plus
+pocket/corona/landing-bloom radii) inside the unchanged design box, so window and
+chip layout stay put while the figure commands its frame. Tips verified clear of the
+canvas over light + dark at every phase; observed once live before the Keychain
+prompt interrupted (see State).
+
 ## Verification
 
 - `make check` — clean; only the pre-existing AppDelegate type-body ratchet remains.
@@ -85,23 +111,40 @@ invisible; they're now documented in the `vox-new-indicator-style` skill:
   Black Hole recording/transcribing observed over a white page; Constellation and
   Fireflies observed recording; fireflies observed across the Enter transition.
 
-**Not exercised** (needs a human or menu AX): mid-recording style switching from the
-menu; Reduce Motion live feel (code paths reviewed, calm variants implemented); Black
-Hole landing judged at 60 fps by eye.
+**Gates re-run after the follow-ups:** `make check` clean (only the AppDelegate
+ratchet), 91 tests green, Black Hole re-rendered at the new size over both backdrops
+(all phases), Aurora lifecycle test updated (crest layer no longer expected).
+
+**Not exercised — the feel-check list for the user (~2 minutes total):**
+
+1. **Aurora landing surge**: switch style to Aurora, dictate once, watch the bottom
+   edge as it lands — one center-out heartbeat, no perimeter racing. (Motion can't be
+   proven from stills; this is the one change with zero live observation.)
+2. **Black Hole landing at 60 fps**: bloom → glint lap → settle (age-sampled renders
+   verified; realtime judgment is the user's).
+3. **Fireflies continuity**: record → Enter → Copied; the swarm must read as the same
+   swarm throughout (fix verified by construction + across-transition stills).
+4. **Mid-recording style switching from the menu** — never driven this session.
+5. Reduce Motion live feel (calm variants implemented and reviewed, not felt).
 
 ## Housekeeping / state
 
-- App left **running** with **Fireflies** selected (`vox_recording_animation_style`;
-  was `tiny_robot` — user was mid-testing the transition fix).
-- Test transcriptions overwrote the user clipboard twice and left two entries in
-  history (room audio).
-- Observed during testing, pre-existing, not a defect of this change: the floating
-  panel plants itself per-recording on the active screen, so captures across a Space
-  switch show it at different x. Worth a look only if it bothers in daily use.
+- App **running** the latest build (all four commits). Style is **black_hole** —
+  the user's own selection while testing; nothing to restore.
+- **Keychain will re-prompt on the next transcription**: each `make rerun` produces a
+  new ad-hoc signature, so macOS asks again for the "so.kubo.vox" item. One
+  **Always Allow** (user's password) clears it until the next rebuild. A prompt from
+  this session was dismissed without granting; no password was entered by the agent.
+- Test transcriptions overwrote the user clipboard twice and left two room-audio
+  entries in history.
+- Pre-existing, not a defect of this change: the floating panel plants itself
+  per-recording on the active screen (captures across a Space switch show different
+  x). Follow `computeOrigin` in `StatusWindow.swift` if it ever bothers in daily use.
 
 ## Next candidates
 
-- VU Deck craft pass (untouched this round; same sprite/gradient toolkit applies).
-- Merge `recording-indicator-polish` → `main` once the live feel-check passes.
-- If the panel-per-screen placement above annoys: follow `computeOrigin` in
-  `StatusWindow.swift`.
+- VU Deck craft pass (untouched this round; the sprite/gradient toolkit and the
+  continuity rules in `vox-new-indicator-style` apply directly).
+- Merge `recording-indicator-polish` → `main` once the feel-check list passes.
+- Rover Buddy is untouched and was already at bar; Aurora idle/listening untouched
+  (user likes it).
