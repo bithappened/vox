@@ -129,6 +129,28 @@ final class SettingsManagerTests: XCTestCase {
     XCTAssertNil(defaults.string(forKey: "vox_api_key"))
   }
 
+  // MARK: - Animation style migration
+
+  func testAnimationStyle_RetiredAmbientRawValues_MapToAurora() {
+    // The ambient slot's full raw-value lineage keeps loading forever.
+    for legacy in ["voice_wave", "edge_aura"] {
+      defaults.set(legacy, forKey: "vox_recording_animation_style")
+      XCTAssertEqual(manager.getAnimationStyle(), .aurora, "\(legacy) should map to Aurora")
+    }
+  }
+
+  func testAnimationStyle_CurrentRawValues_RoundTrip() {
+    for style in RecordingAnimationStyle.allCases {
+      manager.saveAnimationStyle(style)
+      XCTAssertEqual(manager.getAnimationStyle(), style)
+    }
+  }
+
+  func testAnimationStyle_UnknownRawValue_FallsBackToRover() {
+    defaults.set("lava_lamp", forKey: "vox_recording_animation_style")
+    XCTAssertEqual(manager.getAnimationStyle(), .tinyRobot)
+  }
+
   // MARK: - Hotkey behavior
 
   func testGetHotkeyBehavior_Default_IsAuto() {

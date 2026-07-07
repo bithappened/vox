@@ -179,9 +179,10 @@ final class SettingsManager {
   /// Returns `.tinyRobot` (Rover Buddy, the signature look) by default.
   func getAnimationStyle() -> RecordingAnimationStyle {
     guard let raw = defaults.string(forKey: animationStyleKey) else { return .tinyRobot }
-    // "edge_aura" → "voice_wave" → Foxfire: the ambient style was renamed twice;
-    // the raw value "voice_wave" still maps to the current Foxfire case.
-    if raw == "edge_aura" { return .foxfire }
+    // The ambient slot's raw-value lineage: "edge_aura" → "voice_wave"
+    // (Voice Wave, later Foxfire) → Aurora. Persisted values load forever;
+    // never reuse these strings for a new case.
+    if raw == "edge_aura" || raw == "voice_wave" { return .aurora }
     return RecordingAnimationStyle(rawValue: raw) ?? .tinyRobot
   }
 
@@ -215,10 +216,11 @@ final class SettingsManager {
     guard let legacy = defaults.string(forKey: legacyAnimationSetKey) else { return }
 
     if defaults.string(forKey: animationStyleKey) == nil {
-      // The old visualizer styles were consolidated into Ribbon Wave.
+      // The pre-history visualizer styles all consolidated into the ambient
+      // slot, which Aurora now occupies.
       let migratedStyle: RecordingAnimationStyle?
       switch legacy {
-      case "waveform", "bars", "pulse_rings", "ribbon_wave": migratedStyle = .foxfire
+      case "waveform", "bars", "pulse_rings", "ribbon_wave": migratedStyle = .aurora
       default: migratedStyle = nil
       }
       if let migratedStyle {

@@ -101,10 +101,10 @@ extension AppDelegate {
       if style == SettingsManager.shared.getAnimationStyle() { item.state = .on }
       animationMenu.addItem(item)
     }
-    // Size only affects the Rover character, so it lives here as a nested
-    // section that appears only while Rover Buddy is the active style.
-    if SettingsManager.shared.getAnimationStyle() == .tinyRobot {
-      animationMenu.addItem(makeSectionHeader("Rover Size"))
+    // Size only affects character styles (Rover, Black Hole), so it lives
+    // here as a nested section that appears only while one of them is active.
+    if SettingsManager.shared.getAnimationStyle().isCharacter {
+      animationMenu.addItem(makeSectionHeader("Indicator Size"))
       for size in IndicatorSize.allCases {
         let item = NSMenuItem(
           title: size.displayName,
@@ -223,7 +223,8 @@ extension AppDelegate {
     let symbolName: String
     switch style {
     case .tinyRobot: symbolName = "face.smiling"
-    case .foxfire: symbolName = "point.3.connected.trianglepath.dotted"
+    case .aurora: symbolName = "water.waves"
+    case .blackHole: symbolName = "smallcircle.filled.circle"
     }
     return NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
   }

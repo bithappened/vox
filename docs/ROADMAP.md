@@ -25,12 +25,13 @@ Sizes: **S** ≈ under an hour, **M** ≈ one focused session, **L** = phased ac
 | R5  | Custom vocabulary + AI polish modes          | M    | —                   | [R5](specs/R5-vocabulary-and-ai-modes.md)    | todo   | Phase A (vocabulary) is a quick S |
 | R6  | Dock presence + file transcription           | M    | R1 (nice-to-have)   | [R6](specs/R6-dock-and-file-transcription.md)| todo   | |
 | R7  | Audio engine upgrade (AVAudioEngine)         | M    | —                   | [R7](specs/R7-audio-engine.md)               | todo   | Enabler for R8 pitch/onset, silence stop, streaming |
-| R8  | Foxfire: growth, voice origin, Aurora edge   | L    | R7 (soft — level-only works) | [R8](specs/R8-foxfire-growth-aurora.md) | todo | Fulfills the Foxfire North Star |
-| R9  | Rover companion mode + Foxfire crossover     | L    | R8 for the crossover phase | [R9](specs/R9-rover-companion-crossover.md) | todo | Companion phase has no deps |
+| R8  | Foxfire: growth, voice origin, Aurora edge   | L    | R7 (soft — level-only works) | [R8](specs/R8-foxfire-growth-aurora.md) | superseded | 2026-07-06 — Foxfire retired by user direction ("janky"); R14 shipped Aurora in its place. R8's growth/voice-origin ideas remain available as future Aurora upgrades |
+| R9  | Rover companion mode + Foxfire crossover     | L    | R8 for the crossover phase | [R9](specs/R9-rover-companion-crossover.md) | todo   | Companion phase has no deps; the crossover phase now targets Aurora (rewrite that part of the spec before starting it) |
 | R10 | Voice Desk (history → voice-notes studio)    | L    | R1; R6 helpful      | [R10](specs/R10-voice-desk.md)               | todo   | Phase 1 storage, Phase 2 UI |
 | R11 | Polish pass (settings, onboarding, sounds…)  | S×10 | varies per item     | [R11](specs/R11-polish-pass.md)              | todo   | Independent bite-size items — good filler work |
 | R12 | Streaming / realtime transcription           | L    | R7                  | *(no spec yet — write one first)*            | future | OpenAI realtime WS for live; SSE `stream=true` for response streaming |
 | R13 | Meeting capture (system audio)               | L    | R10                 | *(no spec yet — write one first)*            | future | ScreenCaptureKit audio tap; the "ambitious wing" |
+| R14 | Aurora + Black Hole styles (Foxfire retired) | M    | —                   | *(user-directed, no spec)*                   | done   | 2026-07-06 — Aurora: veil-free edge light, pure Core Animation (no per-frame CPU); Black Hole: Doppler-beamed accretion-disk character with success jet; "voice_wave"/"edge_aura" migrate to `aurora`; verified via headless PNG renders across phases + light/dark |
 
 ## Recommended order
 

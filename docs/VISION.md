@@ -26,21 +26,22 @@ The history window grows into a real destination — a voice-notes studio where 
 
 ### P3 — Personality as the brand
 - **Rover Buddy** becomes a companion: an optional desktop pet that sleeps between recordings, wakes on the hotkey, occasionally watches your cursor, gets dragged around, reacts to your voice with real physics, and has skins/seasonal moments.
-- **Foxfire** fulfills its North Star: the network *grows while you speak* — the visualization is a literal record of the utterance. Sparks originate from a meaningful source point. Success is a golden bloom wave with fruiting bodies; errors decay to embers. An **Aurora edge mode** (no veil, screen-border band only) makes it usable all day, not just a "moment."
-- **The crossover** — the signature no one can copy: Rover sits on the desktop while Foxfire plays, and *his antenna is the origin of the sparks*. The little guy conducts a bioluminescent forest grown from your words.
-- New styles later (each with a mini-pill variant): Aurora, Murmuration (starling flock), Koi Pond, Constellation Scribe.
+- *(Amended 2026-07-06)* **Foxfire retired; Aurora shipped in its place** (R14). The full-screen mycelium never held its frame rate and its veil covered the desktop — the polar-light edge glow is the ambient identity now: veil-free, GPU-composited, breathing with the voice. Foxfire's unfulfilled ambitions transfer to Aurora: *the light should eventually grow/deepen while you speak* so a long utterance leaves a visible record on the horizon.
+- **Black Hole** *(shipped with R14)*: the second character — a pocket accretion disk that feeds on your voice, Doppler-bright, firing a relativistic jet on success. Companion-mode ideas (R9) apply to characters generally, not just Rover.
+- **The crossover** — the signature no one can copy: Rover sits on the desktop while Aurora plays, and *his antenna feeds the horizon* — the curtains stand tallest above wherever he sits.
+- New styles later (each with a mini-pill variant): Murmuration (starling flock), Koi Pond, Constellation Scribe.
 
 ## North-star experiences
 
 1. *Hold ⌘⇧R, speak a sentence, release* → the words are already in the text field you were editing, your clipboard untouched, and Rover gave you a little nod.
-2. *Working late, Foxfire style on* → you think out loud for 90 seconds and watch a forest of light grow out of Rover's antenna across your screen; on success a gold wave rolls through it and tiny caps bloom at the junctions.
+2. *Working late, Aurora on* → you think out loud for 90 seconds while polar light breathes along the bottom of your screen, swelling with every phrase; on success one bright crest sweeps the whole perimeter.
 3. *Drop a 40-minute voice memo on the Dock icon* → a transcript lands in the Voice Desk, tagged and searchable, exportable as Markdown.
 
 ## Design principles
 
 - **No accessibility permission by default.** Carbon hotkeys need none; anything that does is opt-in with graceful degradation.
 - **Persisted values are forever.** Enum raw values and settings keys never break saved preferences; migrations only.
-- **Personality is craft, not clipart.** Rover's lighting model and Foxfire's accumulation buffer set the bar — new visual work must meet it (real shadows, phase choreography, Reduce Motion accommodations, accessibility labels).
+- **Personality is craft, not clipart.** Rover's lighting model, Black Hole's beamed disk, and Aurora's render-server choreography set the bar — new visual work must meet it (real shadows/grounding, phase choreography, Reduce Motion accommodations, accessibility labels, and it must hold frame rate).
 - **Never lose the user's words.** Audio survives failures; raw transcript survives AI-mode failures; retry is always available.
 - **The overlay must never get in the way**: non-activating panels, ignore-mouse where appropriate, quiet by default, quick to dismiss.
 

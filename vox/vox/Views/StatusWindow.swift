@@ -78,7 +78,7 @@ struct CompactStatusView: View {
 
   var body: some View {
     Group {
-      if viewModel.animationStyle == .tinyRobot {
+      if viewModel.animationStyle.isCharacter {
         floatingLayout
       } else {
         pillLayout
@@ -89,16 +89,20 @@ struct CompactStatusView: View {
 
   // MARK: Floating character (no bounding pill)
 
-  /// Rover lives directly on the desktop with only a small caption chip for the
-  /// timer / status — the character draws its own shadow, so no box is needed.
+  /// Characters live directly on the desktop with only a small caption chip
+  /// for the timer / status — they draw their own shadow or glow, so no box
+  /// is needed.
   ///
-  /// Negative spacing pulls the chip up into Rover's shadow headroom (empty
-  /// space the character reserves so its ground shadow can fade out) so the chip
-  /// still sits just beneath Rover rather than floating far below it. The
-  /// headroom scales with Rover, so the pull-up does too. The small bottom
-  /// padding keeps the chip's own drop shadow from being clipped.
+  /// Negative spacing pulls the chip up into the character's reserved
+  /// headroom (empty space kept so its ground shadow / glow can fade out) so
+  /// the chip still sits just beneath the figure rather than floating far
+  /// below it. The headroom scales with the character, so the pull-up does
+  /// too. The small bottom padding keeps the chip's own drop shadow from
+  /// being clipped.
   private var floatingLayout: some View {
-    let pullUp = (RoverBuddyContent.shadowHeadroom - 4) * viewModel.indicatorSize.scale
+    let headroom = viewModel.animationStyle == .blackHole
+      ? BlackHoleContent.glowHeadroom : RoverBuddyContent.shadowHeadroom
+    let pullUp = (headroom - 4) * viewModel.indicatorSize.scale
     return VStack(spacing: -pullUp) {
       indicator
       captionChip
@@ -218,8 +222,8 @@ struct CompactStatusView: View {
   }
 
   private var stableIndicatorFrameSize: CGSize {
-    // Only the character (Rover) scales; the ambient Voice Wave keeps its size.
-    let scale = viewModel.animationStyle == .tinyRobot ? viewModel.indicatorSize.scale : 1
+    // Only character styles scale; ambient Aurora keeps its mini-pill size.
+    let scale = viewModel.animationStyle.isCharacter ? viewModel.indicatorSize.scale : 1
     let recording = viewModel.animationStyle.recordingFrameSize
     let transcribing = viewModel.animationStyle.transcribingFrameSize
     return CGSize(
@@ -234,7 +238,7 @@ struct CompactStatusView: View {
   }
 
   private var labelSlotWidth: CGFloat {
-    viewModel.animationStyle == .foxfire ? 0 : 46
+    viewModel.animationStyle.isAmbient ? 0 : 46
   }
 
   private var timerFont: Font {
@@ -280,7 +284,7 @@ struct CompactStatusView: View {
   @ViewBuilder
   private var labelSlot: some View {
     if case .error = viewModel.state {
-      // Errors must read even in Foxfire mode, where this pill is the only
+      // Errors must read even in ambient mode, where this pill is the only
       // place the message can appear — give the text its natural width.
       label
     } else if labelSlotWidth > 0 {

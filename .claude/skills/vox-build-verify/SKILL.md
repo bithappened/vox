@@ -18,7 +18,7 @@ swift-format is **advisory** (`make format-check`): the animation files opt out 
 
 ## 2. Tests
 
-`make test` (`swift test`) runs the full XCTest suite and **must pass** (~20 s; the Foxfire engine test dominates). A historical Swift 6.3 module-resolution bug used to break CLI runs — verified fixed as of 2026-07-06; if that exact XCTest module error reappears after a toolchain update, it's the toolchain, not your change (fall back to Xcode via `Package.swift`). Add tests for any new pure logic (stores, parsing, engines) following the isolated-suite pattern in `vox/voxTests/`.
+`make test` (`swift test`) runs the full XCTest suite and **must pass** (fast — the suite itself is sub-second). A historical Swift 6.3 module-resolution bug used to break CLI runs — verified fixed as of 2026-07-06; if that exact XCTest module error reappears after a toolchain update, it's the toolchain, not your change (fall back to Xcode via `Package.swift`). Add tests for any new pure logic (stores, parsing, engines) following the isolated-suite pattern in `vox/voxTests/`.
 
 ## 3. Run it for real
 
@@ -29,7 +29,7 @@ make rerun    # kills any running vox, rebuilds, relaunches
 The app appears as a mic icon in the menu bar (no Dock icon — it's an accessory app). First run on a fresh build path prompts for microphone permission.
 
 Core QA loop:
-1. ⌘⇧R → indicator appears (pill + character, or full-screen Foxfire depending on style) and visibly reacts to your voice.
+1. ⌘⇧R → indicator appears (floating character, or Aurora edge-light depending on style) and visibly reacts to your voice.
 2. Speak a sentence → Enter → "Transcribing…" → "Copied" → `pbpaste` prints your words → menu shows it under Recent.
 3. ⌘⇧R → Esc → recording cancels, indicator disappears, nothing lands in history.
 
@@ -46,4 +46,4 @@ No OpenAI API key configured? The full flow can't run — verify the error path 
 
 - `AppDelegate.debugMode = true` → verbose `debugLog` + every recording copied to `~/vox_debug_audio/` (revert before finishing).
 - `pkill -x vox` to stop the app when done.
-- Logs: `debugLog` is a no-op in release; debug builds print to stdout — run `./.build/debug/vox` directly in a terminal to watch them.
+- Logs: `debugLog` is a no-op in release; debug builds emit via os_log (subsystem `so.kubo.vox`) — watch live with `log stream --predicate 'subsystem == "so.kubo.vox"' --level debug` (they do NOT appear in plain stdout, and `log show` misses debug-level lines).

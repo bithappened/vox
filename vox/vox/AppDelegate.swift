@@ -8,7 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   // @objc actions they target are intentionally not `private`.
   var statusItem: NSStatusItem?
   private var statusWindow: StatusWindowController?
-  private var foxfireWindow: FoxfireWindowController?
+  private var ambientWindow: AuroraWindowController?
   private var settingsWindow: SettingsWindowController?
   private var historyWindow: HistoryWindowController?
   let audioRecorder = AudioRecorder()
@@ -43,14 +43,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     setupGlobalShortcut()
 
     statusWindow = StatusWindowController()
-    foxfireWindow = FoxfireWindowController()
+    ambientWindow = AuroraWindowController()
     settingsWindow = SettingsWindowController()
     historyWindow = HistoryWindowController()
 
     audioRecorder.debugMode = debugMode
     audioRecorder.onAudioLevelChange = { [weak self] level in
       self?.statusWindow?.appendSample(level)
-      self?.foxfireWindow?.update(level: level)
+      self?.ambientWindow?.update(level: level)
       self?.noteIconLevel(level)
     }
 
@@ -94,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     audioRecorder.startRecording { [weak self] result in
       switch result {
       case .success:
-        self?.showFoxfire(.listening)
+        self?.showAmbient(.listening)
         // A fast tap's release may have already come and gone; in hold mode
         // the recording must not stay latched.
         self?.settleHoldToTalkGesture()
@@ -103,8 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self?.cleanupRecording()
         self?.recordingStartTime = nil
         self?.setIconState(.error)
-        // Foxfire first, so the pill's error text orders in front of the veil.
-        self?.showFoxfire(.error, hideAfter: 2)
+        // Ambient first, so the pill's error text orders in front of it.
+        self?.showAmbient(.error, hideAfter: 2)
         self?.showErrorStatus(error.localizedDescription, hideAfter: 2)
       }
     }
@@ -130,13 +130,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       case .success(let audioURL):
         self.isTranscribing = true
         self.setIconState(.transcribing)
-        self.showFoxfire(.transcribing)
+        self.showAmbient(.transcribing)
         self.showTranscribingStatus()
         self.transcribe(audioURL: audioURL, recordingDuration: recordingDuration)
       case .failure(let error):
         self.unregisterEscHotKey()
         self.setIconState(.error)
-        self.showFoxfire(.error, hideAfter: 2)
+        self.showAmbient(.error, hideAfter: 2)
         self.showErrorStatus(error.localizedDescription, hideAfter: 2)
       }
     }
@@ -169,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     isTranscribing = true
     setIconState(.transcribing)
     registerEscHotKey()
-    showFoxfire(.transcribing)
+    showAmbient(.transcribing)
     showTranscribingStatus()
     transcribe(audioURL: pending.url, recordingDuration: pending.duration)
     rebuildMenu()
@@ -178,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func cleanupRecording() {
     unregisterRecordingHotKeys()
     clearDurationGuards()
-    foxfireWindow?.hide()
+    ambientWindow?.hide()
   }
 
   // MARK: - Status-item icon state
@@ -294,7 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
           self.setIconState(.success)
           self.showSuccessStatus("Copied", hideAfter: 1.4)
-          self.showFoxfire(.success, hideAfter: 1.4)
+          self.showAmbient(.success, hideAfter: 1.4)
 
           // A successful retry consumed the kept recording; a normal success
           // has no further use for the temp file.
@@ -318,11 +318,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           if case TranscriptionError.cancelled = error {
             self.setIconState(.idle)
             self.statusWindow?.hide()
-            self.foxfireWindow?.hide()
+            self.ambientWindow?.hide()
           } else {
             self.setIconState(.error)
-            // Foxfire first, so the pill's error text orders in front of the veil.
-            self.showFoxfire(.error, hideAfter: 2.4)
+            // Ambient first, so the pill's error text orders in front of it.
+            self.showAmbient(.error, hideAfter: 2.4)
             self.showErrorStatus(error.localizedDescription, hideAfter: 2.4)
           }
 
@@ -365,7 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSPasteboard.general.setString(text, forType: .string)
 
     showSuccessStatus("Copied", hideAfter: 1)
-    showFoxfire(.success, hideAfter: 1)
+    showAmbient(.success, hideAfter: 1)
   }
 
   @objc func setPosition(_ sender: NSMenuItem) {
@@ -385,15 +385,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     SettingsManager.shared.saveAnimationStyle(style)
     statusWindow?.viewModel.animationStyle = style
     if let recordingStartTime {
-      if style == .foxfire {
+      if style.isAmbient {
         statusWindow?.hide()
-        showFoxfire(.listening)
+        showAmbient(.listening)
       } else {
-        foxfireWindow?.hide()
+        ambientWindow?.hide()
         showRecordingStatus(startTime: recordingStartTime)
       }
-    } else if style != .foxfire {
-      foxfireWindow?.hide()
+    } else if !style.isAmbient {
+      ambientWindow?.hide()
     } else {
       statusWindow?.hide()
     }
@@ -407,12 +407,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     rebuildMenu()
   }
 
-  private var isFoxfireStyle: Bool {
-    SettingsManager.shared.getAnimationStyle() == .foxfire
+  private var isAmbientStyle: Bool {
+    SettingsManager.shared.getAnimationStyle().isAmbient
   }
 
   private func showRecordingStatus(startTime: Date) {
-    guard !isFoxfireStyle else {
+    guard !isAmbientStyle else {
       statusWindow?.hide()
       return
     }
@@ -423,7 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func showTranscribingStatus() {
-    guard !isFoxfireStyle else {
+    guard !isAmbientStyle else {
       statusWindow?.hide()
       return
     }
@@ -431,7 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func showSuccessStatus(_ message: String, hideAfter delay: TimeInterval) {
-    guard !isFoxfireStyle else {
+    guard !isAmbientStyle else {
       statusWindow?.hide()
       return
     }
@@ -439,22 +439,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     statusWindow?.hide(after: delay)
   }
 
-  /// Errors always show the pill — even over Foxfire, whose red tint alone
-  /// can't tell the user what went wrong. Show Foxfire first; the pill's
-  /// order-front then puts the text above the veil.
+  /// Errors always show the pill — even in an ambient style, whose red tint
+  /// alone can't tell the user what went wrong. Show the ambient first; the
+  /// pill's order-front then puts the text above it.
   private func showErrorStatus(_ message: String, hideAfter delay: TimeInterval) {
     statusWindow?.showError(message)
     statusWindow?.hide(after: delay)
   }
 
-  private func showFoxfire(_ phase: IndicatorPhase, hideAfter delay: TimeInterval? = nil) {
-    guard SettingsManager.shared.getAnimationStyle() == .foxfire else {
-      foxfireWindow?.hide()
+  private func showAmbient(_ phase: IndicatorPhase, hideAfter delay: TimeInterval? = nil) {
+    guard isAmbientStyle else {
+      ambientWindow?.hide()
       return
     }
-    foxfireWindow?.show(phase: phase)
+    ambientWindow?.show(phase: phase)
     if let delay {
-      foxfireWindow?.hide(after: delay)
+      ambientWindow?.hide(after: delay)
     }
   }
 
