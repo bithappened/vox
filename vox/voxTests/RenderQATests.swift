@@ -198,6 +198,36 @@ final class RenderQATests: XCTestCase {
     try write(layerSnapshot(view, dark: true), "fireflies-error-dark")
   }
 
+  func testRenderMyceliumPhases() throws {
+    let view = MyceliumView(frame: NSRect(x: 0, y: 0,
+                                          width: MyceliumIndicator.designSize.width * 2,
+                                          height: MyceliumIndicator.designSize.height * 2))
+    view.scale = 2  // stroke widths and sprites track the doubled frame
+    view.layout()
+    let base = Date().timeIntervalSinceReferenceDate
+    // Ten spoken words at the recorder's 20 Hz cadence — six voiced samples,
+    // then eight of gap so the onset gate re-arms — grow a real web.
+    var samples: [AudioSample] = []
+    for burst in 0..<10 {
+      for i in 0..<14 {
+        samples.append(AudioSample(level: i < 6 ? 0.9 : 0.02,
+                                   time: base + Double(burst) * 0.7 + Double(i) * 0.05))
+      }
+    }
+    view.apply(samples: samples, phase: .listening)
+    try write(layerSnapshot(view, dark: true), "mycelium-listening-dark")
+    try write(layerSnapshot(view, dark: false), "mycelium-listening-light")
+    view.apply(samples: [], phase: .transcribing)
+    try write(layerSnapshot(view, dark: true), "mycelium-transcribing-dark")
+    try write(layerSnapshot(view, dark: false), "mycelium-transcribing-light")
+    view.apply(samples: [], phase: .success)
+    try write(layerSnapshot(view, dark: true), "mycelium-success-dark")
+    try write(layerSnapshot(view, dark: false), "mycelium-success-light")
+    view.apply(samples: [], phase: .error)
+    try write(layerSnapshot(view, dark: true), "mycelium-error-dark")
+    try write(layerSnapshot(view, dark: false), "mycelium-error-light")
+  }
+
   func testRenderMiniIndicators() throws {
     for (phase, name) in [(IndicatorPhase.listening, "mini-listening"),
                           (.error, "mini-error")] {

@@ -100,7 +100,8 @@ struct CompactStatusView: View {
   /// too. The small bottom padding keeps the chip's own drop shadow from
   /// being clipped.
   private var floatingLayout: some View {
-    let pullUp = (viewModel.animationStyle.chipHeadroom - 4) * viewModel.indicatorSize.scale
+    let pullUp = (viewModel.animationStyle.chipHeadroom - 4)
+      * viewModel.indicatorSize.scale(for: viewModel.animationStyle)
     return VStack(spacing: -pullUp) {
       indicator
       captionChip
@@ -221,7 +222,8 @@ struct CompactStatusView: View {
 
   private var stableIndicatorFrameSize: CGSize {
     // Only character styles scale; ambient Aurora keeps its mini-pill size.
-    let scale = viewModel.animationStyle.isCharacter ? viewModel.indicatorSize.scale : 1
+    let scale = viewModel.animationStyle.isCharacter
+      ? viewModel.indicatorSize.scale(for: viewModel.animationStyle) : 1
     let recording = viewModel.animationStyle.recordingFrameSize
     let transcribing = viewModel.animationStyle.transcribingFrameSize
     return CGSize(
@@ -366,13 +368,31 @@ final class StatusWindowController: NSObject {
     styleSubscription = viewModel.$animationStyle
       .removeDuplicates()
       .sink { [weak self] _ in
-        DispatchQueue.main.async { self?.fitWindowSize(animated: true) }
+        DispatchQueue.main.async {
+          self?.updateMousePassthrough()
+          self?.fitWindowSize(animated: true)
+        }
       }
     sizeSubscription = viewModel.$indicatorSize
       .removeDuplicates()
       .sink { [weak self] _ in
-        DispatchQueue.main.async { self?.fitWindowSize(animated: true) }
+        DispatchQueue.main.async {
+          self?.updateMousePassthrough()
+          self?.fitWindowSize(animated: true)
+        }
       }
+  }
+
+  /// Full Screen characters own the whole display, so their window must let
+  /// every click fall through — the floating layout has no controls anyway.
+  /// Smaller sizes keep normal hit-testing (the ambient pill has a cancel
+  /// button).
+  private var isSpectacle: Bool {
+    viewModel.indicatorSize == .fullScreen && viewModel.animationStyle.isCharacter
+  }
+
+  private func updateMousePassthrough() {
+    window?.ignoresMouseEvents = isSpectacle
   }
 
   // MARK: Public API
@@ -448,6 +468,7 @@ final class StatusWindowController: NSObject {
 
   private func presentIfNeeded() {
     ensureWindow()
+    updateMousePassthrough()
     rebuildHostingViewIfNeeded()
     fitWindowSize(animated: isVisible)
     if !isVisible {
@@ -589,6 +610,15 @@ final class StatusWindowController: NSObject {
     let screenRect = screen.visibleFrame
     let padding: CGFloat = 16
 
+    // A screen-filling character takes center stage regardless of the
+    // corner preference — pinning it to a corner just clips its air.
+    if isSpectacle {
+      return NSPoint(
+        x: screenRect.midX - size.width / 2,
+        y: screenRect.midY - size.height / 2
+      )
+    }
+
     switch position {
     case .topRight:
       return NSPoint(
@@ -619,7 +649,7 @@ final class StatusWindowController: NSObject {
   }
 
   private func originForResize(to size: NSSize, in window: NSWindow) -> NSPoint {
-    guard isVisible, window.isVisible, lastFittingSize != .zero else {
+    guard isVisible, window.isVisible, lastFittingSize != .zero, !isSpectacle else {
       return computeOrigin(for: size)
     }
     guard let screen = window.screen ?? NSScreen.main else {

@@ -227,6 +227,7 @@ extension AppDelegate {
     case .vuMeter: symbolName = "gauge"
     case .constellation: symbolName = "star"
     case .fireflies: symbolName = "aqi.low"
+    case .mycelium: symbolName = "point.3.connected.trianglepath.dotted"
     case .aurora: symbolName = "water.waves"
     }
     return NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)

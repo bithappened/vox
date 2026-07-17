@@ -1,8 +1,9 @@
 // swiftlint:disable identifier_name
-// Pure-logic tests for the newer indicator styles: the VU needle spring and
-// the constellation's onset/layout rules. Same compact conventions as the
-// art files they exercise.
+// Pure-logic tests for the newer indicator styles: the VU needle spring, the
+// constellation's onset/layout rules, and the mycelium's growth model. Same
+// compact conventions as the art files they exercise.
 
+import AppKit
 import Foundation
 import XCTest
 
@@ -200,5 +201,153 @@ final class ConstellationChartTests: XCTestCase {
     }
     XCTAssertEqual(seen.count, ConstellationCatalog.charts.count,
                    "the deck must deal every figure")
+  }
+}
+
+final class IndicatorSizeTests: XCTestCase {
+
+  /// Persisted raw values are forever, and the fixed tiers' multipliers are
+  /// part of the shipped look — neither may drift.
+  func testRawValuesAndFixedTiersAreStable() {
+    XCTAssertEqual(IndicatorSize.allCases.map(\.rawValue),
+                   ["small", "medium", "large", "extra_large", "full_screen"])
+    for style in RecordingAnimationStyle.allCases {
+      XCTAssertEqual(IndicatorSize.small.scale(for: style), 0.75)
+      XCTAssertEqual(IndicatorSize.medium.scale(for: style), 1.0)
+      XCTAssertEqual(IndicatorSize.large.scale(for: style), 1.35)
+      XCTAssertEqual(IndicatorSize.extraLarge.scale(for: style), 1.7)
+    }
+  }
+
+  /// Full Screen means it: every character's scaled frame stays within the
+  /// visible frame yet claims most of its tighter axis.
+  func testFullScreenScalesToTheDisplay() throws {
+    guard let screen = NSScreen.main else { throw XCTSkip("no display attached") }
+    let visible = screen.visibleFrame.size
+    for style in RecordingAnimationStyle.allCases where style.isCharacter {
+      let s = IndicatorSize.fullScreen.scale(for: style)
+      XCTAssertGreaterThanOrEqual(s, 1.7, style.displayName)
+      let w = style.recordingFrameSize.width * s
+      let h = style.recordingFrameSize.height * s
+      XCTAssertLessThanOrEqual(w, visible.width * 0.93, style.displayName)
+      XCTAssertLessThanOrEqual(h, visible.height * 0.85, style.displayName)
+      XCTAssertTrue(w >= visible.width * 0.91 || h >= visible.height * 0.83,
+                    "\(style.displayName) should claim most of one screen axis")
+    }
+  }
+}
+
+final class MyceliumFieldTests: XCTestCase {
+
+  /// Spoken words at the recorder's real 20 Hz cadence: six voiced samples
+  /// then eight of gap, so the onset gate re-arms between bursts.
+  private func speech(bursts: Int, from t: TimeInterval) -> [AudioSample] {
+    var samples: [AudioSample] = []
+    for burst in 0..<bursts {
+      for i in 0..<14 {
+        samples.append(AudioSample(level: i < 6 ? 0.9 : 0.02,
+                                   time: t + Double(burst) * 0.7 + Double(i) * 0.05))
+      }
+    }
+    return samples
+  }
+
+  /// The network pre-exists: a handful of primary stubs rooted at the
+  /// heart, full length (the heart sits far enough from every wall).
+  func testSessionBeginsWithHeartStubs() {
+    let field = MyceliumField.shared
+    for seed in [1, 7, 42, 0xBEEF] as [UInt64] {
+      field.beginSession(seed: seed)
+      XCTAssertTrue((4...5).contains(field.segments.count), "4–5 primary stubs")
+      for seg in field.segments {
+        XCTAssertNil(seg.parent)
+        XCTAssertEqual(seg.depth, 0)
+        XCTAssertEqual(seg.from, MyceliumRules.heart)
+        XCTAssertEqual(hypot(seg.to.x - seg.from.x, seg.to.y - seg.from.y),
+                       MyceliumRules.lengths[0], accuracy: 0.0001)
+      }
+      XCTAssertFalse(field.celebrationDone)
+    }
+  }
+
+  /// Every grown thread hangs off an existing one — the web is connected,
+  /// bounded, and never deeper than the twig cap.
+  func testOnsetsGrowConnectedThreads() {
+    let field = MyceliumField.shared
+    field.beginSession(seed: 3)
+    let stubs = field.segments.count
+    let result = field.ingest(speech(bursts: 6, from: 100))
+    XCTAssertTrue((6...12).contains(result.grown.count), "each onset grows 1–2 threads")
+    XCTAssertEqual(field.segments.count, stubs + result.grown.count)
+    XCTAssertEqual(result.pulseTips.count, 6, "every onset sends a pulse")
+    for seg in result.grown {
+      guard let parentID = seg.parent else {
+        return XCTFail("grown thread \(seg.id) has no parent")
+      }
+      let parent = field.segments[parentID]
+      XCTAssertEqual(seg.from, parent.to, "threads grow from their parent's tip")
+      XCTAssertEqual(seg.depth, parent.depth + 1)
+      XCTAssertLessThanOrEqual(seg.depth, MyceliumRules.maxDepth)
+      XCTAssertTrue(MyceliumRules.xRange.contains(seg.to.x))
+      XCTAssertTrue(MyceliumRules.yRange.contains(seg.to.y))
+    }
+    for tip in result.pulseTips {
+      XCTAssertTrue(field.segments.indices.contains(tip))
+    }
+  }
+
+  /// Past the cap the network stops growing but keeps carrying: onsets
+  /// still send pulses along existing threads.
+  func testGrowthCapsAndTrafficContinues() {
+    let field = MyceliumField.shared
+    field.beginSession(seed: 9)
+    let first = field.ingest(speech(bursts: 40, from: 200))
+    XCTAssertLessThanOrEqual(field.segments.count, MyceliumRules.segmentCap)
+    XCTAssertEqual(first.pulseTips.count, 40)
+    let more = field.ingest(speech(bursts: 3, from: 300))
+    XCTAssertTrue(more.grown.isEmpty, "a full web only carries traffic")
+    XCTAssertEqual(more.pulseTips.count, 3)
+  }
+
+  /// The chain a pulse rides is a real walk: heart → … → tip.
+  func testChainWalksHeartToTip() {
+    let field = MyceliumField.shared
+    field.beginSession(seed: 11)
+    _ = field.ingest(speech(bursts: 10, from: 400))
+    for seg in field.segments {
+      let chain = field.chain(toTipOf: seg.id)
+      XCTAssertEqual(chain.first?.from, MyceliumRules.heart)
+      XCTAssertEqual(chain.last?.id, seg.id)
+      for (a, b) in zip(chain, chain.dropFirst()) {
+        XCTAssertEqual(b.from, a.to, "chain links must join tip to tip")
+        XCTAssertEqual(b.depth, a.depth + 1)
+      }
+    }
+  }
+
+  /// The transcribing carriers ride real leaves, picked deterministically
+  /// so a swapped-in view chooses the same threads.
+  func testDeepLeavesAreLeavesAndDeterministic() {
+    let field = MyceliumField.shared
+    field.beginSession(seed: 21)
+    _ = field.ingest(speech(bursts: 8, from: 500))
+    let leafIDs = Set(field.leaves.map(\.id))
+    let picked = field.deepLeaves(2)
+    XCTAssertEqual(picked.count, min(2, leafIDs.count))
+    for id in picked { XCTAssertTrue(leafIDs.contains(id)) }
+    XCTAssertEqual(picked, field.deepLeaves(2))
+  }
+
+  func testSessionResets() {
+    let field = MyceliumField.shared
+    field.beginSession(seed: 5)
+    _ = field.ingest(speech(bursts: 12, from: 600))
+    field.celebrationDone = true
+    field.beginSession(seed: 6)
+    XCTAssertTrue((4...5).contains(field.segments.count))
+    XCTAssertTrue(field.segments.allSatisfy { $0.depth == 0 })
+    XCTAssertFalse(field.celebrationDone)
+    XCTAssertEqual(field.leaves.count, field.segments.count,
+                   "a fresh web is all stubs — every thread is a leaf")
   }
 }
