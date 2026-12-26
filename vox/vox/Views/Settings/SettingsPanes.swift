@@ -225,9 +225,9 @@ struct KeyField: View {
 // MARK: - Indicator
 
 struct IndicatorPane: View {
-  /// Five next to each other are as wide as the stage.
-  private static let rows = stride(from: 0, to: RecordingAnimationStyle.allCases.count, by: 5).map {
-    Array(RecordingAnimationStyle.allCases.dropFirst($0).prefix(5))
+  /// Keep all the portraits within the width of the preview.
+  private static let rows = stride(from: 0, to: RecordingAnimationStyle.allCases.count, by: 6).map {
+    Array(RecordingAnimationStyle.allCases.dropFirst($0).prefix(6))
   }
 
   @ObservedObject var model: SettingsModel

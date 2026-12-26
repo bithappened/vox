@@ -25,6 +25,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
   case fireflies = "fireflies"          // Fireflies — a jar full of them
   case mycelium = "mycelium"            // Mycelium — a block of forest floor
   case matrix = "matrix"               // Matrix — green code falling through glass
+  case singularity = "singularity"     // Singularity — a network of light
   case aurora = "aurora"                // Aurora — edge-lit polar light, no veil
 
   var id: String { rawValue }
@@ -48,6 +49,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .fireflies: return "Fireflies"
     case .mycelium: return "Mycelium"
     case .matrix: return "Matrix"
+    case .singularity: return "Singularity"
     case .aurora: return "Aurora"
     }
   }
@@ -72,6 +74,8 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
       return "A piece of forest floor. Glowing threads grow in its earth as you speak."
     case .matrix:
       return "Your voice lights up the falling code. Choose Full Screen to fill the display with rain."
+    case .singularity:
+      return "Your voice weaves a network of light. The strands meet as the text takes shape."
     case .aurora:
       return "Polar light along the edges of your screen. It never covers your work."
     }
@@ -89,6 +93,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .fireflies: return "aqi.low"
     case .mycelium: return "point.3.connected.trianglepath.dotted"
     case .matrix: return "textformat.123"
+    case .singularity: return "atom"
     case .aurora: return "water.waves"
     }
   }
@@ -105,6 +110,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .fireflies: return FirefliesScene.self
     case .mycelium: return MyceliumScene.self
     case .matrix: return MatrixScene.self
+    case .singularity: return SingularityScene.self
     case .aurora: return nil
     }
   }
@@ -135,6 +141,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .fireflies: return Color(red: 0.84, green: 0.93, blue: 0.42)
     case .mycelium: return Color(red: 0.42, green: 0.88, blue: 0.86)
     case .matrix: return Color(red: 0.22, green: 1.0, blue: 0.51)
+    case .singularity: return Color(red: 0.58, green: 0.76, blue: 1.0)
     case .aurora: return Color(red: 0.36, green: 0.93, blue: 0.71)
     }
   }

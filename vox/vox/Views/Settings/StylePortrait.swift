@@ -3,7 +3,7 @@ import SwiftUI
 /// The small picture of a style on the Indicator page: its figure at night, the way the
 /// large preview above it plays the style.
 struct StylePortrait: View {
-  nonisolated static let size = CGSize(width: 94, height: 60)
+  nonisolated static let size = CGSize(width: 76, height: 54)
 
   let style: RecordingAnimationStyle
   @ObservedObject private var album = PortraitAlbum.shared

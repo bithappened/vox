@@ -6,17 +6,25 @@ clipboard. OpenAI does the transcription, with your own API key.
 ## What it does
 
 - **One shortcut.** Tap `⌘⇧R` to start and again to stop, or hold it while you talk. You can choose another shortcut in Settings.
-- **Ten indicators.** Choose a figure that moves with your voice or let Aurora light the edges of your screen. Preview each style in **Settings › Indicator**.
+- **Eleven indicators.** Choose a figure that moves with your voice or let Aurora light the edges of your screen. Preview each style in **Settings › Indicator**.
 - **Nothing you say gets lost.** vox writes the recording to disk while you talk, and can read it even after a crash or a power cut. If OpenAI can't be reached, it tries four times and then keeps the recording. The menu has **Retry a Recording**. If a text is wrong or incomplete, **Transcribe Again** sends your last recording once more. vox keeps only that one, until your next dictation.
 - **Names and terms.** Give vox the names and technical terms you use, so that they are spelled your way.
 - **Types for you, if you want.** vox can insert the text at your cursor and leave your clipboard as it was. This is off until you turn it on.
 - **History.** The last 20,000 dictations, with search.
 - **Private.** Your key is in the Keychain. The history stays on your Mac. Recordings go to OpenAI and nowhere else.
 
-Choose **Settings › Indicator › Matrix** for green code that falls faster as you speak.
+## Recording indicators
+
+In **Settings › Indicator**, choose **Singularity** to see a network of light grow as
+you speak. When the text arrives, the strands fold into a single point and reopen
+in gold. With Reduce Motion on, the network stays in place and the light moves slowly.
+
+Choose **Matrix** for green code that falls faster as you speak.
 Small through Extra Large show the rain inside a glass cube. **Full Screen** covers the
 active display with rain and keeps the timer near the bottom. Clicks still reach the
 apps underneath.
+
+<img src="docs/indicators.png" alt="The Indicator pane with Singularity selected and all eleven styles visible" width="560">
 
 ## Requirements
 
