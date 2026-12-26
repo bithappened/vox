@@ -12,6 +12,7 @@ struct IndicatorInput: Equatable {
   var isLeaving = false
   var level: Float = 0
   var reduceMotion = false
+  var fillsDisplay = false
 }
 
 /// A style whose picture a shader computes. The scene decides what happens in each
@@ -346,15 +347,19 @@ struct FigureView<Scene: ShaderScene>: View {
   var isLive = true
   /// True while the window is about to go: the figure acts out how it leaves.
   var isLeaving = false
+  var fillsDisplay = false
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     ShaderSurface<Scene>(
       input: IndicatorInput(
-        phase: phase, isLive: isLive, isLeaving: isLeaving, level: level, reduceMotion: reduceMotion)
+        phase: phase, isLive: isLive, isLeaving: isLeaving, level: level, reduceMotion: reduceMotion,
+        fillsDisplay: fillsDisplay)
     )
-    .frame(width: Scene.designSize.width * scale, height: Scene.designSize.height * scale)
+    .frame(
+      width: fillsDisplay ? nil : Scene.designSize.width * scale,
+      height: fillsDisplay ? nil : Scene.designSize.height * scale)
     .accessibilityElement()
     .accessibilityLabel(accessibilityLabel)
   }

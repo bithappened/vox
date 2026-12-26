@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 @testable import vox
@@ -86,8 +87,14 @@ final class StageLayoutTests: XCTestCase {
           let place = "\(style) \(size) \(position)"
           XCTAssertGreaterThanOrEqual(
             stage.size.width, CaptionChip.widest * stage.captionScale + 2 * StageLayout.padding, place)
-          XCTAssertGreaterThanOrEqual(stage.figure.minX, StageLayout.padding, place)
-          XCTAssertLessThanOrEqual(stage.figure.maxX, stage.size.width - StageLayout.padding + 0.01, place)
+          if style == .matrix && size == .fullScreen {
+            XCTAssertEqual(stage.figure, CGRect(origin: .zero, size: stage.size))
+            XCTAssertEqual(stage.size, NSScreen.main?.frame.size ?? CGSize(width: 1440, height: 900))
+            XCTAssertLessThan(stage.captionTop + CaptionChip.height * stage.captionScale, stage.size.height)
+          } else {
+            XCTAssertGreaterThanOrEqual(stage.figure.minX, StageLayout.padding, place)
+            XCTAssertLessThanOrEqual(stage.figure.maxX, stage.size.width - StageLayout.padding + 0.01, place)
+          }
           XCTAssertGreaterThanOrEqual(stage.captionScale, 1, place)
         }
       }

@@ -108,6 +108,16 @@ struct StageLayout: Equatable {
   let captionScale: CGFloat
 
   init(style: RecordingAnimationStyle, size: IndicatorSize, position: StatusWindowPosition) {
+    if style.fillsDisplay(at: size) {
+      let screen = NSScreen.main
+      let frame = screen?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+      let dock = (screen?.visibleFrame.minY ?? frame.minY) - frame.minY
+      self.size = frame.size
+      figure = CGRect(origin: .zero, size: frame.size)
+      captionScale = min(1.6, max(1, frame.height / 800))
+      captionTop = frame.height - dock - CaptionChip.height * captionScale - Self.padding
+      return
+    }
     let scale = size.scale(for: style)
     let design = style.isCharacter ? style.recordingFrameSize : .zero
     let figure = CGSize(width: design.width * scale, height: design.height * scale)
@@ -342,7 +352,9 @@ final class StatusWindowController: NSObject, FloatingIndicator {
   private static let margin: CGFloat = 22
 
   private func homeOrigin(for size: NSSize) -> NSPoint {
-    guard let area = NSScreen.main?.visibleFrame else { return .zero }
+    guard let screen = NSScreen.main else { return .zero }
+    if viewModel.animationStyle.fillsDisplay(at: viewModel.indicatorSize) { return screen.frame.origin }
+    let area = screen.visibleFrame
     // A character that fills the screen takes the middle whatever the corner
     // preference says. In a corner it would only be cut off.
     if isSpectacle {

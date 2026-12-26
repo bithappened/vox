@@ -92,6 +92,8 @@ final class OnScreenTests: XCTestCase {
     defer { sandbox.remove() }
     let settings = SettingsManager(defaults: sandbox.defaults, credentialStore: InMemoryCredentialStore())
     settings.saveAnimationStyle(try XCTUnwrap(styles.first))
+    let size = environment["VOX_SIZE"].flatMap(IndicatorSize.init(rawValue:)) ?? .medium
+    settings.saveIndicatorSize(size)
 
     NSApplication.shared.setActivationPolicy(.accessory)
     let before = Set(NSApp.windows.map(ObjectIdentifier.init))
@@ -116,10 +118,16 @@ final class OnScreenTests: XCTestCase {
       wait(1.4, speaking: true)
       let file = folder.appendingPathComponent("\(index + 1)-\(style.rawValue).png")
       try Self.capture(window, to: file)
-      let layout = StageLayout(style: style, size: .medium, position: .topRight)
+      let layout = StageLayout(style: style, size: size, position: .topRight)
+      if style.fillsDisplay(at: size) {
+        let screen = try XCTUnwrap(NSScreen.main)
+        XCTAssertEqual(window.frame, screen.frame)
+        XCTAssertTrue(window.ignoresMouseEvents)
+        XCTAssertFalse(window.isKeyWindow)
+      }
       let painted = try Self.paintedShare(of: file, in: layout.figure, of: layout.size)
       print(String(format: "%d %@: %.1f%% painted", index + 1, style.rawValue, painted * 100))
-      XCTAssertGreaterThan(painted, 0.002, "dictation \(index + 1): \(style) is missing")
+      XCTAssertGreaterThan(painted, style.fillsDisplay(at: size) ? 0.99 : 0.002, "dictation \(index + 1): \(style) is missing")
       controller.showTranscribing()
       wait(0.2)
       controller.showSuccess("Copied", detail: "And this is how it starts…")
@@ -165,7 +173,11 @@ final class OnScreenTests: XCTestCase {
     defer { sandbox.remove() }
     let settings = SettingsManager(
       defaults: sandbox.defaults, credentialStore: InMemoryCredentialStore(initial: "sk-test-0123456789abcdef"))
-    settings.saveAnimationStyle(.tinyRobot)
+    let style = environment["VOX_STYLE"].flatMap(RecordingAnimationStyle.init(rawValue:))
+    settings.saveAnimationStyle(style ?? .tinyRobot)
+    if let raw = environment["VOX_SIZE"], let size = IndicatorSize(rawValue: raw) {
+      settings.saveIndicatorSize(size)
+    }
     settings.saveVocabulary(["Kubernetes", "SwiftUI", "Anaïs", "Grafana", "pgvector"])
 
     // An app that may not become active can't take the keyboard from anyone.

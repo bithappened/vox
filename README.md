@@ -6,12 +6,17 @@ clipboard. OpenAI does the transcription, with your own API key.
 ## What it does
 
 - **One shortcut.** Tap `⌘⇧R` to start and again to stop, or hold it while you talk. You can choose another shortcut in Settings.
-- **Nine indicators.** Totti the shih tzu, Toon Totti, Rover Buddy, Black Hole, VU Deck, Constellation, Fireflies, Mycelium and Aurora show that vox is listening, and move with your voice.
+- **Ten indicators.** Choose a figure that moves with your voice or let Aurora light the edges of your screen. Preview each style in **Settings › Indicator**.
 - **Nothing you say gets lost.** vox writes the recording to disk while you talk, and can read it even after a crash or a power cut. If OpenAI can't be reached, it tries four times and then keeps the recording. The menu has **Retry a Recording**. If a text is wrong or incomplete, **Transcribe Again** sends your last recording once more. vox keeps only that one, until your next dictation.
 - **Names and terms.** Give vox the names and technical terms you use, so that they are spelled your way.
 - **Types for you, if you want.** vox can insert the text at your cursor and leave your clipboard as it was. This is off until you turn it on.
 - **History.** The last 20,000 dictations, with search.
 - **Private.** Your key is in the Keychain. The history stays on your Mac. Recordings go to OpenAI and nowhere else.
+
+Choose **Settings › Indicator › Matrix** for green code that falls faster as you speak.
+Small through Extra Large show the rain inside a glass cube. **Full Screen** covers the
+active display with rain and keeps the timer near the bottom. Clicks still reach the
+apps underneath.
 
 ## Requirements
 
@@ -82,6 +87,10 @@ each attempt. It never contains your words or your key.
 | The microphone didn’t start / The microphone got stuck | Often a Bluetooth headset or another app. Choose another input in **System Settings › Sound** |
 
 ## Develop
+
+Install SwiftLint with `brew install swiftlint` before running `make check` or `make all`.
+The macOS workflow runs `make all` and checks that the release bundle builds and signs.
+See [Testing](docs/TESTING.md) for visual checks that need a Mac with a display.
 
 ```bash
 make rerun   # quit vox, build, run from source

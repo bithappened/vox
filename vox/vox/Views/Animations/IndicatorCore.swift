@@ -10,9 +10,7 @@ enum IndicatorPhase: Equatable {
 
 // MARK: - Animation style
 
-/// The recording indicator styles vox offers: eight characters (Totti, Toon
-/// Totti, Rover Buddy, Black Hole, VU Deck, Constellation, Fireflies, Mycelium) and one ambient
-/// (Aurora, polar light along the screen edges). Menus list them in this order.
+/// The menu lists the figures in this order, followed by Aurora along the screen edges.
 ///
 /// Raw values are persisted forever. Aurora deliberately gets a brand-new raw
 /// value; the retired ambient values "voice_wave" (Foxfire/Voice Wave) and
@@ -26,6 +24,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
   case constellation = "constellation"  // Constellation — the night sky in a glass ball
   case fireflies = "fireflies"          // Fireflies — a jar full of them
   case mycelium = "mycelium"            // Mycelium — a block of forest floor
+  case matrix = "matrix"               // Matrix — green code falling through glass
   case aurora = "aurora"                // Aurora — edge-lit polar light, no veil
 
   var id: String { rawValue }
@@ -34,6 +33,9 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
   /// character styles live in the floating status window.
   var isAmbient: Bool { self == .aurora }
   var isCharacter: Bool { !isAmbient }
+
+  /// In Full Screen, Matrix drops the glass and draws code on the entire display.
+  func fillsDisplay(at size: IndicatorSize) -> Bool { self == .matrix && size == .fullScreen }
 
   var displayName: String {
     switch self {
@@ -45,6 +47,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .constellation: return "Constellation"
     case .fireflies: return "Fireflies"
     case .mycelium: return "Mycelium"
+    case .matrix: return "Matrix"
     case .aurora: return "Aurora"
     }
   }
@@ -67,6 +70,8 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
       return "A jar of fireflies. They gather to listen and glow brighter as you speak."
     case .mycelium:
       return "A piece of forest floor. Glowing threads grow in its earth as you speak."
+    case .matrix:
+      return "Your voice lights up the falling code. Choose Full Screen to fill the display with rain."
     case .aurora:
       return "Polar light along the edges of your screen. It never covers your work."
     }
@@ -83,6 +88,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .constellation: return "star"
     case .fireflies: return "aqi.low"
     case .mycelium: return "point.3.connected.trianglepath.dotted"
+    case .matrix: return "textformat.123"
     case .aurora: return "water.waves"
     }
   }
@@ -98,6 +104,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .constellation: return ConstellationScene.self
     case .fireflies: return FirefliesScene.self
     case .mycelium: return MyceliumScene.self
+    case .matrix: return MatrixScene.self
     case .aurora: return nil
     }
   }
@@ -127,6 +134,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .constellation: return Color(red: 0.64, green: 0.78, blue: 1.0)
     case .fireflies: return Color(red: 0.84, green: 0.93, blue: 0.42)
     case .mycelium: return Color(red: 0.42, green: 0.88, blue: 0.86)
+    case .matrix: return Color(red: 0.22, green: 1.0, blue: 0.51)
     case .aurora: return Color(red: 0.36, green: 0.93, blue: 0.71)
     }
   }
@@ -193,7 +201,8 @@ enum StatusIndicatorFactory {
   ) -> some View {
     if let scene = style.scene {
       figure(
-        scene, phase: phase, level: max(0, min(1, level)), scale: size.scale(for: style), isLive: isLive,
+        scene, phase: phase, level: max(0, min(1, level)), scale: size.scale(for: style),
+        fillsDisplay: style.fillsDisplay(at: size), isLive: isLive,
         isLeaving: isLeaving
       )
       .id(style)
@@ -201,10 +210,12 @@ enum StatusIndicatorFactory {
   }
 
   private static func figure<Scene: ShaderScene>(
-    _ scene: Scene.Type, phase: IndicatorPhase, level: Float, scale: CGFloat, isLive: Bool,
-    isLeaving: Bool
+    _ scene: Scene.Type, phase: IndicatorPhase, level: Float, scale: CGFloat,
+    fillsDisplay: Bool, isLive: Bool, isLeaving: Bool
   ) -> AnyView {
     AnyView(
-      FigureView<Scene>(phase: phase, level: level, scale: scale, isLive: isLive, isLeaving: isLeaving))
+      FigureView<Scene>(
+        phase: phase, level: level, scale: scale, isLive: isLive, isLeaving: isLeaving,
+        fillsDisplay: fillsDisplay))
   }
 }

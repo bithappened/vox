@@ -43,7 +43,10 @@ final class ShaderViewTests: XCTestCase {
     for size in [IndicatorSize.extraLarge, .fullScreen] {
       let scale = 2 * size.scale(for: style)
       let design = style.recordingFrameSize
-      let pixels = CGSize(width: (design.width * scale).rounded(), height: (design.height * scale).rounded())
+      let fillsDisplay = style.fillsDisplay(at: size)
+      let pixels = fillsDisplay
+        ? (NSScreen.main?.frame.size ?? CGSize(width: 1440, height: 900)).applying(.init(scaleX: 2, y: 2))
+        : CGSize(width: (design.width * scale).rounded(), height: (design.height * scale).rounded())
       let descriptor = MTLTextureDescriptor.texture2DDescriptor(
         pixelFormat: ShaderPainter.outputFormat, width: Int(pixels.width), height: Int(pixels.height),
         mipmapped: false)
@@ -55,7 +58,7 @@ final class ShaderViewTests: XCTestCase {
       var scene = Scene()
       var times: [TimeInterval] = []
       for frame in 0..<120 {
-        scene.advance(to: 100 + Double(frame) / 60, .init(level: 0.5))
+        scene.advance(to: 100 + Double(frame) / 60, .init(level: 0.5, fillsDisplay: fillsDisplay))
         let done = expectation(description: "frame")
         painter.draw(scene.uniforms(for: pixels), on: canvas, into: target) { buffer in
           times.append(buffer.gpuEndTime - buffer.gpuStartTime)

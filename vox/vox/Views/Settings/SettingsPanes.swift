@@ -234,7 +234,7 @@ struct IndicatorPane: View {
 
   var body: some View {
     VStack(spacing: 14) {
-      StyleStage(style: model.style)
+      StyleStage(style: model.style, size: model.size)
       VStack(spacing: 12) {
         ForEach(Self.rows, id: \.first) { row in
           HStack(spacing: 12) {
@@ -244,7 +244,9 @@ struct IndicatorPane: View {
           }
         }
       }
-      Text(model.style.menuDescription)
+      Text(model.style.fillsDisplay(at: model.size)
+        ? "Green code fills the screen and falls faster as you speak."
+        : model.style.menuDescription)
         .font(.callout)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)

@@ -41,6 +41,7 @@ Sizes: **S** ≈ under an hour, **M** ≈ one focused session, **L** = phased ac
 | R21 | Totti the shih tzu, hair by hair             | M    | R20                 | *(user-directed, no spec)*                   | done   | 2026-12-25 — modelled on the user's own dog, first in the list. 108,000 hairs grown and drawn on the GPU (`FurRenderer`), 2.5 ms per frame at Extra Large. Measured only on an M3 Max. The reference photos are private and not in this repo. Session log: docs/updates/20261225-vox-2.md |
 | R22 | Toon Totti                                   | S    | R21                 | *(user-directed, no spec)*                   | done   | 2026-12-25 — the same dog as an animated film would draw her. Shares the hair renderer and the acting with Totti (`FurShader.source`, `ShihTzuAnatomy`). Session log: docs/updates/20261225-vox-2.md |
 | R23 | Transcribe the last recording again          | S    | —                   | *(user-directed, no spec)*                   | done   | 2026-12-25 — vox keeps the recording whose text came last, and only that one, because OpenAI can answer with a part of what was said. Session log: docs/updates/20261225-vox-2.md |
+| R24 | Matrix recording indicator | M | R20 | | done | 2026-12-26 — Speech lights up falling code inside a glass cube. Full Screen fills the active display with rain. |
 
 ## Recommended order
 

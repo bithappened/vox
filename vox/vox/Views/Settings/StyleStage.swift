@@ -4,6 +4,7 @@ import SwiftUI
 /// speaks, waits for its text and gets it, over and over.
 struct StyleStage: View {
   let style: RecordingAnimationStyle
+  var size: IndicatorSize = .medium
   @StateObject private var demo = DemoDictation()
 
   var body: some View {
@@ -13,7 +14,8 @@ struct StyleStage: View {
         AuroraStage(demo: demo)
       } else {
         StatusIndicatorFactory.indicator(
-          style: style, phase: demo.phase, level: demo.level, size: .medium
+          style: style, phase: demo.phase, level: demo.level,
+          size: style.fillsDisplay(at: size) ? .fullScreen : .medium
         )
         .transition(.opacity)
       }
