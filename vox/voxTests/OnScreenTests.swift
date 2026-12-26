@@ -93,7 +93,6 @@ final class OnScreenTests: XCTestCase {
     let settings = SettingsManager(defaults: sandbox.defaults, credentialStore: InMemoryCredentialStore())
     settings.saveAnimationStyle(try XCTUnwrap(styles.first))
     let size = environment["VOX_SIZE"].flatMap(IndicatorSize.init(rawValue:)) ?? .medium
-    settings.saveIndicatorSize(size)
 
     NSApplication.shared.setActivationPolicy(.accessory)
     let before = Set(NSApp.windows.map(ObjectIdentifier.init))
@@ -112,6 +111,7 @@ final class OnScreenTests: XCTestCase {
 
     for (index, style) in styles.enumerated() {
       settings.saveAnimationStyle(style)
+      settings.saveIndicatorSize(size)
       controller.showWaking()
       wait(0.1)
       controller.showRecording(startTime: Date())
@@ -127,7 +127,8 @@ final class OnScreenTests: XCTestCase {
       }
       let painted = try Self.paintedShare(of: file, in: layout.figure, of: layout.size)
       print(String(format: "%d %@: %.1f%% painted", index + 1, style.rawValue, painted * 100))
-      XCTAssertGreaterThan(painted, style.fillsDisplay(at: size) ? 0.99 : 0.002, "dictation \(index + 1): \(style) is missing")
+      let required = style.fillsDisplay(at: size) ? 0.99 : (style.usesPanel ? 0.95 : 0.002)
+      XCTAssertGreaterThan(painted, required, "dictation \(index + 1): \(style) is missing")
       controller.showTranscribing()
       wait(0.2)
       controller.showSuccess("Copied", detail: "And this is how it starts…")
@@ -407,5 +408,65 @@ final class OnScreenTests: XCTestCase {
       if Date() > deadline { process.terminate() }
     }
     XCTAssertEqual(process.terminationStatus, 0, "\(tool) failed")
+  }
+}
+
+extension OnScreenTests {
+  /// Only the test's windows and made-up transcripts are photographed.
+  func testMenuPanel() throws {
+    guard let path = ProcessInfo.processInfo.environment["VOX_MENU_DIR"] else {
+      throw XCTSkip("set VOX_MENU_DIR to photograph the menu")
+    }
+    let folder = URL(fileURLWithPath: path)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let sandbox = Sandbox()
+    defer { sandbox.remove() }
+    let settings = SettingsManager(defaults: sandbox.defaults, credentialStore: InMemoryCredentialStore())
+    let model = SettingsModel(settings: settings)
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let panel = MenuPanel()
+    defer { panel.close() }
+    panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+    let entries = [
+      "Keep the light on the edge of the glass.",
+      "There’s a little more room in the second version.",
+      "I’ll bring the sketches tomorrow morning.",
+      "We could take the train up the coast.",
+      "The first draft is ready for review."
+    ].enumerated().map { index, line in
+      TranscriptionEntry(text: line, language: "en", timestamp: Date(timeIntervalSinceNow: -Double(index) * 1020))
+    }
+    model.style = .emergence
+    panel.setUpContent(settings: model) { _ in XCTFail("Unexpected menu action") }
+    panel.center()
+    panel.orderFrontRegardless()
+    func save(_ name: String) throws {
+      RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+      XCTAssertEqual(panel.frame.width, 390)
+      XCTAssertGreaterThan(panel.frame.height, 200)
+      try Self.capture(panel, to: folder.appendingPathComponent("\(name).png"))
+    }
+    func update(recording: Bool, transcribing: Bool = false) {
+      panel.state.update(
+        recording: recording, since: recording ? Date(timeIntervalSinceNow: -75) : nil,
+        transcribing: transcribing, recent: entries, pending: [], last: nil, discarded: nil)
+      panel.state.meter.level = recording ? 0.49 : 0
+      panel.fit()
+    }
+    try save("empty")
+    update(recording: true)
+    try save("recording")
+    model.style = .matrixRain
+    model.size = .fullScreen
+    update(recording: false)
+    try save("ready")
+    panel.state.choosingStyle = true
+    try save("indicator")
+    model.style = .toonTotti
+    model.size = .small
+    try save("gallery")
+    panel.cancelOperation(nil)
+    update(recording: false, transcribing: true)
+    try save("transcribing")
   }
 }

@@ -37,7 +37,7 @@ struct MatrixScene: ShaderScene {
     let waking = phase == .listening && !input.isLive
     motion.approach(input.reduceMotion || waking ? 0 : 1, in: 0.12, step)
     frame.motion.approach(input.reduceMotion ? 0 : 1, in: 0.08, step)
-    frame.fillsDisplay = input.fillsDisplay ? 1 : 0
+    frame.showsField = input.showsField ? 1 : 0
 
     let listening = phase == .listening && input.isLive && !input.isLeaving
     meter.listen(to: listening ? input.level : 0, at: clock, step)
@@ -100,7 +100,7 @@ struct MatrixUniforms {
   var working: Float = 0
   var done: Float = 0
   var fault: Float = 0
-  var fillsDisplay: Float = 0
+  var showsField: Float = 0
   var motion: Float = 0
   var entrance: Float = 0
   var crest: Float = 0

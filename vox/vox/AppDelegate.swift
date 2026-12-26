@@ -11,13 +11,17 @@ import Cocoa
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
   var statusItem: NSStatusItem?
+  lazy var controls = MenuPanel()
   lazy var statusWindow = StatusWindowController()
   private lazy var ambientWindow = AuroraWindowController()
-  private lazy var settingsModel = SettingsModel(
+  lazy var settingsModel = SettingsModel(
     hooks: SettingsModel.Hooks(
       styleDidChange: { [weak self] in self?.styleDidChange() },
       claimShortcut: { [weak self] in self?.registerRecordHotKey() ?? false },
-      releaseShortcut: { [weak self] in self?.suspendRecordHotKey() }))
+      releaseShortcut: { [weak self] in self?.suspendRecordHotKey() },
+      claimSizeShortcut: { [weak self] in self?.sizeHotKey.claim($0) ?? false },
+      releaseSizeShortcut: { [weak self] in self?.sizeHotKey.beginCapture() },
+      cancelSizeCapture: { [weak self] in self?.sizeHotKey.cancelCapture($0) }))
   private lazy var settingsWindow = SettingsWindowController(model: self.settingsModel)
   private lazy var welcomeWindow = WelcomeWindowController(settings: self.settingsModel)
   private lazy var historyWindow = HistoryWindowController()
@@ -26,7 +30,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
   lazy var presenter = DictationPresenter(
     flow: flow, floating: statusWindow, ambient: ambientWindow, icon: icon,
-    isAmbientStyle: { SettingsManager.shared.getAnimationStyle().isAmbient },
+    isAmbientStyle: {
+      let settings = SettingsManager.shared
+      return settings.getAnimationStyle().usesAmbientWindow(at: settings.getIndicatorSize())
+    },
     play: { SoundFeedback.shared.play($0) },
     deliver: { [weak self] in self?.deliver($0, isNewest: $1) ?? "" })
 
@@ -47,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var recordHotKeyRef: EventHotKeyRef?
   var escHotKeyRef: EventHotKeyRef?
   var enterHotKeyRef: EventHotKeyRef?
+  lazy var sizeHotKey = SizeHotKey { [weak self] in self?.registerSizeShortcut($0) }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.accessory)
@@ -59,10 +67,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self?.statusWindow.appendSample(level)
       self?.ambientWindow.update(level: level)
       self?.icon.note(level: level)
+      if self?.controls.isVisible == true { self?.controls.state.meter.level = level }
     }
 
     setupMenuBar()
     setupHotKeys()
+    statusWindow.onPlacementChange = { [weak self] in self?.settingsModel.position = .custom }
     statusWindow.prepare()
 
     SettingsManager.shared.getAnimationStyle().prepare()
@@ -172,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     updateFlowHotKeys()
     updateActivity()
+    if controls.isVisible { refreshControls() }
   }
 
   /// Keeps macOS from slowing vox down or going to sleep while it holds words that
@@ -190,8 +201,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func deliver(_ text: String, isNewest: Bool) -> String {
     welcomeWindow.note(text: text)
     guard isNewest else { return "Saved to History" }
-    if SettingsManager.shared.getInsertAtCursor(), TextInserter.isAllowed, inserter.insert(text) {
-      return "Inserted"
+    if SettingsManager.shared.getInsertAtCursor(), TextInserter.isAllowed {
+      // Give the document keyboard focus before sending the paste.
+      if controls.isVisible { controls.close() }
+      if inserter.insert(text) { return "Inserted" }
     }
     inserter.copy(text)
     return "Copied"
@@ -201,6 +214,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc func copyRecentTranscription(_ sender: NSMenuItem) {
     guard let text = sender.representedObject as? String else { return }
+    copyRecent(text)
+  }
+
+  func copyRecent(_ text: String) {
     inserter.copy(text)
     guard !flow.isRecording, !flow.isTranscribing else { return }
     presenter.showSuccess("Copied", detail: DictationPresenter.preview(of: text))
@@ -208,20 +225,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc func setPosition(_ sender: NSMenuItem) {
     guard let position = sender.representedObject as? StatusWindowPosition else { return }
-    SettingsManager.shared.savePosition(position)
-    styleDidChange()
+    settingsModel.position = position
   }
 
   @objc func setAnimationStyle(_ sender: NSMenuItem) {
     guard let style = sender.representedObject as? RecordingAnimationStyle else { return }
-    SettingsManager.shared.saveAnimationStyle(style)
-    styleDidChange()
+    settingsModel.style = style
   }
 
   @objc func setIndicatorSize(_ sender: NSMenuItem) {
     guard let size = sender.representedObject as? IndicatorSize else { return }
-    SettingsManager.shared.saveIndicatorSize(size)
-    styleDidChange()
+    settingsModel.size = size
   }
 
   /// Moves a dictation in progress over to the newly chosen style, size and position.

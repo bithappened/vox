@@ -226,22 +226,11 @@ struct KeyField: View {
 
 struct IndicatorPane: View {
   /// Keep all the portraits within the width of the preview.
-  private static let rows = stride(from: 0, to: RecordingAnimationStyle.allCases.count, by: 6).map {
-    Array(RecordingAnimationStyle.allCases.dropFirst($0).prefix(6))
+  private static let rows = stride(from: 0, to: RecordingAnimationStyle.families.count, by: 6).map {
+    Array(RecordingAnimationStyle.families.dropFirst($0).prefix(6))
   }
 
   @ObservedObject var model: SettingsModel
-
-  private var styleDescription: String {
-    if model.size == .fullScreen {
-      switch model.style {
-      case .matrix: return "Green code fills the screen and falls faster as you speak."
-      case .emergence: return "Your voice travels through a network that stretches beyond the screen."
-      default: break
-      }
-    }
-    return model.style.menuDescription
-  }
 
   var body: some View {
     VStack(spacing: 14) {
@@ -250,12 +239,14 @@ struct IndicatorPane: View {
         ForEach(Self.rows, id: \.first) { row in
           HStack(spacing: 12) {
             ForEach(row) { style in
-              StyleButton(style: style, isChosen: style == model.style) { model.style = style }
+              StyleButton(style: model.settings.preferredVariant(of: style), isChosen: style == model.style.family) {
+                model.selectFamily(style)
+              }
             }
           }
         }
       }
-      Text(styleDescription)
+      Text(model.style.menuDescription)
         .font(.callout)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
@@ -264,16 +255,30 @@ struct IndicatorPane: View {
     .padding(.horizontal, 20)
     .padding(.top, 20)
 
-    // An ambient style has no window to size or place.
     Form {
+      if !model.style.variants.isEmpty {
+        Picker("View", selection: $model.style) {
+          ForEach(model.style.variants) { Text($0.variantName).tag($0) }
+        }
+        .pickerStyle(.segmented)
+      }
       Picker("Size", selection: $model.size) {
         ForEach(IndicatorSize.allCases) { Text($0.displayName).tag($0) }
       }
-      .disabled(model.style.isAmbient)
       Picker("Position", selection: $model.position) {
-        ForEach(StatusWindowPosition.allCases, id: \.self) { Text($0.displayName).tag($0) }
+        ForEach(model.positions, id: \.self) { Text($0.displayName).tag($0) }
       }
-      .disabled(model.style.isAmbient || model.size == .fullScreen)
+      .disabled(model.size == .fullScreen)
+      HStack {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Toggle Full Screen")
+          Text("While recording or transcribing. Drag a smaller indicator to place it.")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        Spacer()
+        ShortcutField(model: model, forSize: true)
+      }
+      if let problem = model.sizeShortcutProblem { ProblemLine(problem) }
     }
     .formStyle(.grouped)
   }
@@ -295,7 +300,7 @@ private struct StyleButton: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
               .strokeBorder(isChosen ? Color.accentColor : .clear, lineWidth: 2)
               .padding(-3.5))
-        Text(style.displayName)
+        Text(style.family.displayName)
           .font(.system(size: 11, weight: isChosen ? .medium : .regular))
           .foregroundStyle(isChosen ? .primary : .secondary)
           .lineLimit(1)

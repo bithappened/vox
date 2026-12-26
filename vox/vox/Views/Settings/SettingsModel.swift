@@ -11,6 +11,9 @@ final class SettingsModel: ObservableObject {
     /// Registers the stored shortcut. False when another app has it.
     var claimShortcut: () -> Bool = { true }
     var releaseShortcut: () -> Void = {}
+    var claimSizeShortcut: (Shortcut) -> Bool = { _ in true }
+    var releaseSizeShortcut: () -> Void = {}
+    var cancelSizeCapture: (Shortcut) -> Void = { _ in }
   }
 
   enum KeyState: Equatable {
@@ -25,6 +28,8 @@ final class SettingsModel: ObservableObject {
 
   @Published private(set) var shortcut: Shortcut
   @Published private(set) var shortcutProblem: String?
+  @Published private(set) var sizeShortcut: Shortcut
+  @Published var sizeShortcutProblem: String?
   @Published var behavior: HotkeyBehavior { didSet { settings.saveHotkeyBehavior(behavior) } }
   @Published var insertsAtCursor: Bool {
     didSet {
@@ -51,18 +56,22 @@ final class SettingsModel: ObservableObject {
 
   @Published var style: RecordingAnimationStyle {
     didSet {
+      guard style != oldValue else { return }
       settings.saveAnimationStyle(style)
+      if size != settings.getIndicatorSize() { size = settings.getIndicatorSize() }
       hooks.styleDidChange()
     }
   }
   @Published var size: IndicatorSize {
     didSet {
+      guard size != settings.getIndicatorSize() else { return }
       settings.saveIndicatorSize(size)
       hooks.styleDidChange()
     }
   }
   @Published var position: StatusWindowPosition {
     didSet {
+      guard position != settings.getPosition() else { return }
       settings.savePosition(position)
       hooks.styleDidChange()
     }
@@ -76,6 +85,7 @@ final class SettingsModel: ObservableObject {
     self.hooks = hooks
     self.checkKey = checkKey
     shortcut = settings.getShortcut()
+    sizeShortcut = settings.getSizeShortcut()
     behavior = settings.getHotkeyBehavior()
     insertsAtCursor = settings.getInsertAtCursor()
     playsSounds = settings.getSoundFeedback()
@@ -96,6 +106,16 @@ final class SettingsModel: ObservableObject {
     refreshPermissions()
     loadKey()
   }
+
+  var positions: [StatusWindowPosition] {
+    StatusWindowPosition.allCases.filter { $0 != .custom || settings.placement != nil }
+  }
+
+  func selectFamily(_ family: RecordingAnimationStyle) {
+    style = settings.preferredVariant(of: family)
+  }
+
+  func toggleSize() { size = settings.nextIndicatorSize }
 
   func refreshPermissions() { canInsert = TextInserter.isAllowed }
 
@@ -127,6 +147,10 @@ final class SettingsModel: ObservableObject {
       shortcutProblem = "Other apps need \(new.displayName). Add ⇧, ⌥ or ⌃."
       return false
     }
+    guard new != sizeShortcut else {
+      shortcutProblem = "This shortcut changes the indicator size."
+      return false
+    }
     let old = shortcut
     settings.saveShortcut(new)
     guard hooks.claimShortcut() else {
@@ -136,6 +160,32 @@ final class SettingsModel: ObservableObject {
     }
     shortcut = new
     shortcutProblem = nil
+    return true
+  }
+
+  func beginSizeShortcutCapture() {
+    sizeShortcutProblem = nil
+    hooks.releaseSizeShortcut()
+  }
+
+  func cancelSizeShortcutCapture() { hooks.cancelSizeCapture(sizeShortcut) }
+
+  func finishSizeShortcutCapture(_ new: Shortcut) -> Bool {
+    guard new.isUsableForSize, !new.isUsedByMostApps else {
+      sizeShortcutProblem = "Use a shifted letter, a function key or a combination with ⌥ or ⌃."
+      return false
+    }
+    guard new != shortcut else {
+      sizeShortcutProblem = "This shortcut starts recording."
+      return false
+    }
+    guard !new.isTakenByMacOS, hooks.claimSizeShortcut(new) else {
+      sizeShortcutProblem = "\(new.displayName) is already in use. Choose another shortcut."
+      return false
+    }
+    settings.saveSizeShortcut(new)
+    sizeShortcut = new
+    sizeShortcutProblem = nil
     return true
   }
 

@@ -26,13 +26,11 @@ final class MemoryTests: XCTestCase {
     NSApplication.shared.setActivationPolicy(.accessory)
     let before = Set(NSApp.windows.map(ObjectIdentifier.init))
     let figure = StatusWindowController(settings: settings)
-    let light = AuroraWindowController()
+    let light = AuroraWindowController(windowLevel: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1))
     figure.prepare()
-    light.show(phase: .listening)
     for window in NSApp.windows where !before.contains(ObjectIdentifier(window)) {
       window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
     }
-    light.hide()
 
     var heap: [Double] = [], total: [Double] = []
     let part = count / 6

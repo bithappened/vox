@@ -87,7 +87,7 @@ final class StageLayoutTests: XCTestCase {
           let place = "\(style) \(size) \(position)"
           XCTAssertGreaterThanOrEqual(
             stage.size.width, CaptionChip.widest * stage.captionScale + 2 * StageLayout.padding, place)
-          if size == .fullScreen && (style == .matrix || style == .emergence) {
+          if size == .fullScreen && (style == .matrixRain || style == .emergenceNetwork) {
             XCTAssertEqual(stage.figure, CGRect(origin: .zero, size: stage.size))
             XCTAssertEqual(stage.size, NSScreen.main?.frame.size ?? CGSize(width: 1440, height: 900))
             XCTAssertLessThan(stage.captionTop + CaptionChip.height * stage.captionScale, stage.size.height)

@@ -12,20 +12,70 @@ private let relativeAgeFormatter: RelativeDateTimeFormatter = {
   return formatter
 }()
 
+extension PendingRecording {
+  var menuLabel: String {
+    let seconds = Int((duration ?? 0).rounded())
+    let length = String(format: "%d:%02d", seconds / 60, seconds % 60)
+    let age = relativeAgeFormatter.localizedString(for: recordedAt, relativeTo: Date())
+    return "\(length), \(age)"
+  }
+}
+
 extension AppDelegate {
 
   func setupMenuBar() {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item.button?.image = StatusItemIcon.image(for: .idle, levels: [], tick: 0)
     item.button?.toolTip = "vox"
-    let menu = NSMenu()
-    menu.delegate = self
-    item.menu = menu
+    item.button?.target = self
+    item.button?.action = #selector(showControls(_:))
+    item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     statusItem = item
   }
 
-  /// Fills the menu again. It is always the same NSMenu: swapping in a new one as
-  /// it opens shows the old one, with the state of the time before.
+  @objc private func showControls(_ sender: NSStatusBarButton) {
+    if NSApp.currentEvent?.type == .rightMouseUp {
+      controls.close()
+      let menu = NSMenu()
+      fill(menu)
+      menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
+    } else if controls.isVisible {
+      controls.close()
+    } else {
+      refreshControls()
+      controls.show(from: sender, settings: settingsModel) { [weak self] action in
+        self?.performMenuAction(action)
+      }
+    }
+  }
+
+  func refreshControls() {
+    controls.state.update(
+      recording: flow.isRecording, since: flow.liveSince, transcribing: flow.isTranscribing,
+      recent: Array(TranscriptionHistory.shared.getEntries().prefix(5)),
+      pending: recordings.all(), last: recordings.last, discarded: recordings.discarded)
+    if controls.isVisible { controls.fit() }
+  }
+
+  private func performMenuAction(_ action: MenuAction) {
+    controls.close()
+    switch action {
+    case .record: startRecording()
+    case .stop: stopRecording()
+    case .cancel:
+      if flow.isRecording { cancelRecording() } else { cancelTranscription() }
+    case .copy(let text): copyRecent(text)
+    case .history: openHistory()
+    case .settings: openSettings()
+    case .about: showAbout()
+    case .quit: quitApp()
+    case .again: transcribeLastAgain()
+    case .retry(let recording): flow.retry(recording)
+    case .undo: undoCancel()
+    case .finder: showSavedRecordings()
+    }
+  }
+
   private func fill(_ menu: NSMenu) {
     menu.removeAllItems()
     addFlowItems(to: menu)
@@ -68,12 +118,12 @@ extension AppDelegate {
     }
     if let cancelled = recordings.discarded {
       menu.addItem(makeItem(
-        "Undo Cancel (\(length(of: cancelled)))", #selector(undoCancel), symbol: "arrow.uturn.backward.circle"))
+        "Undo Cancel (\(cancelled.menuLabel))", #selector(undoCancel), symbol: "arrow.uturn.backward.circle"))
     }
     addSavedRecordings(to: menu)
     if let last = recordings.last {
       let item = makeItem(
-        "Transcribe Again (\(describe(last)))", #selector(transcribeLastAgain), symbol: "arrow.2.circlepath")
+        "Transcribe Again (\(last.menuLabel))", #selector(transcribeLastAgain), symbol: "arrow.2.circlepath")
       item.toolTip = "Sends your last recording once more, in case its text is wrong or incomplete. "
         + "vox keeps it until your next one."
       menu.addItem(item)
@@ -86,7 +136,7 @@ extension AppDelegate {
     guard let newest = saved.first else { return }
     guard saved.count > 1 else {
       let item = makeItem(
-        "Retry Recording (\(describe(newest)))", #selector(retryRecording(_:)), symbol: "arrow.clockwise.circle")
+        "Retry Recording (\(newest.menuLabel))", #selector(retryRecording(_:)), symbol: "arrow.clockwise.circle")
       item.representedObject = newest
       item.toolTip = newest.reason
       menu.addItem(item)
@@ -94,7 +144,7 @@ extension AppDelegate {
     }
     let list = NSMenu()
     for recording in saved.prefix(20) {
-      let item = makeItem(describe(recording), #selector(retryRecording(_:)), symbol: "arrow.clockwise")
+      let item = makeItem(recording.menuLabel, #selector(retryRecording(_:)), symbol: "arrow.clockwise")
       item.representedObject = recording
       item.toolTip = recording.reason
       list.addItem(item)
@@ -105,16 +155,6 @@ extension AppDelegate {
     item.image = NSImage(systemSymbolName: "arrow.clockwise.circle", accessibilityDescription: nil)
     item.submenu = list
     menu.addItem(item)
-  }
-
-  private func describe(_ recording: PendingRecording) -> String {
-    let age = relativeAgeFormatter.localizedString(for: recording.recordedAt, relativeTo: Date())
-    return "\(length(of: recording)), \(age)"
-  }
-
-  private func length(of recording: PendingRecording) -> String {
-    let seconds = Int((recording.duration ?? 0).rounded())
-    return String(format: "%d:%02d", seconds / 60, seconds % 60)
   }
 
   private func addRecentItems(to menu: NSMenu) {
@@ -138,29 +178,31 @@ extension AppDelegate {
     let menu = NSMenu()
     menu.addItem(makeSectionHeader("Style"))
     for style in RecordingAnimationStyle.allCases {
-      let item = makeItem(style.displayName, #selector(setAnimationStyle(_:)), symbol: style.symbolName)
+      let title = style.menuTitle
+      let item = makeItem(title, #selector(setAnimationStyle(_:)), symbol: style.symbolName)
       item.representedObject = style
       item.toolTip = style.menuDescription
       item.state = style == settings.getAnimationStyle() ? .on : .off
       menu.addItem(item)
     }
-    // Size and place only matter to the floating characters.
-    if settings.getAnimationStyle().isCharacter {
-      menu.addItem(makeSectionHeader("Size"))
-      for size in IndicatorSize.allCases {
-        let item = makeItem(size.displayName, #selector(setIndicatorSize(_:)))
-        item.representedObject = size
-        item.state = size == settings.getIndicatorSize() ? .on : .off
-        menu.addItem(item)
+    menu.addItem(makeSectionHeader("Size"))
+    for size in IndicatorSize.allCases {
+      let item = makeItem(size.displayName, #selector(setIndicatorSize(_:)))
+      item.representedObject = size
+      item.state = size == settings.getIndicatorSize() ? .on : .off
+      if size == settings.nextIndicatorSize, sizeHotKey.registered, let key = settings.getSizeShortcut().menuEquivalent {
+        item.keyEquivalent = key.key
+        item.keyEquivalentModifierMask = key.modifiers
       }
-      if settings.getIndicatorSize() != .fullScreen {
-        menu.addItem(makeSectionHeader("Position"))
-        for position in StatusWindowPosition.allCases {
-          let item = makeItem(position.displayName, #selector(setPosition(_:)))
-          item.representedObject = position
-          item.state = position == settings.getPosition() ? .on : .off
-          menu.addItem(item)
-        }
+      menu.addItem(item)
+    }
+    if settings.getIndicatorSize() != .fullScreen {
+      menu.addItem(makeSectionHeader("Position"))
+      for position in settingsModel.positions {
+        let item = makeItem(position.displayName, #selector(setPosition(_:)))
+        item.representedObject = position
+        item.state = position == settings.getPosition() ? .on : .off
+        menu.addItem(item)
       }
     }
     let item = NSMenuItem(title: "Indicator", action: nil, keyEquivalent: "")
@@ -197,14 +239,5 @@ extension AppDelegate {
         .foregroundColor: NSColor.secondaryLabelColor
       ])
     return item
-  }
-}
-
-// MARK: - NSMenuDelegate
-
-extension AppDelegate: NSMenuDelegate {
-  func menuNeedsUpdate(_ menu: NSMenu) {
-    guard menu === statusItem?.menu else { return }
-    fill(menu)
   }
 }

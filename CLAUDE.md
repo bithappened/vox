@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-vox is a dictation app for the macOS menu bar: Swift, AppKit with SwiftUI views, Metal, SwiftPM, macOS 13+, no dependencies. Press ⌘⇧R → record → OpenAI transcribes → clipboard, or typed at the cursor if the user turned that on. Vox has twelve recording styles. Aurora lights the edges of the screen. In Full Screen, Matrix fills the display with falling code and Emergence draws a network from edge to edge. All other choices show a floating figure.
+vox is a dictation app for the macOS menu bar: Swift, AppKit with SwiftUI views, Metal, SwiftPM, macOS 13+, no dependencies. Press ⌘⇧R → record → OpenAI transcribes → clipboard, or typed at the cursor if the user turned that on. Vox has twelve indicator families. Matrix offers Cube or Rain and Emergence offers Orb or Network at every size. Aurora lights the screen edges in Full Screen. Press ⇧F during dictation to switch sizes. Drag a floating indicator to save its position across styles.
 
 ## Where to look
 
@@ -34,7 +34,7 @@ vox is a dictation app for the macOS menu bar: Swift, AppKit with SwiftUI views,
 
 ## Hard rules
 
-1. **Persisted raw values are forever.** The retired ambient values `"voice_wave"` (Voice Wave → Foxfire) and `"edge_aura"` map to `.aurora` in `SettingsManager.getAnimationStyle()`; current raw values are `"shih_tzu"`, `"toon_totti"`, `"tiny_robot"`, `"black_hole"`, `"vu_meter"`, `"constellation"`, `"fireflies"`, `"mycelium"`, `"matrix"`, `"singularity"`, `"emergence"`, `"aurora"`. Settings keys are `vox_*`. `"vox_transcription_model"` is retired. Never rename or reuse a stored raw value: retire it and add a migration in `SettingsManager`.
+1. **Persisted raw values are forever.** The retired ambient values `"voice_wave"` (Voice Wave → Foxfire) and `"edge_aura"` map to `.aurora` in `SettingsManager.getAnimationStyle()`; current raw values are `"shih_tzu"`, `"toon_totti"`, `"tiny_robot"`, `"black_hole"`, `"vu_meter"`, `"constellation"`, `"fireflies"`, `"mycelium"`, `"matrix"`, `"matrix_rain"`, `"singularity"`, `"emergence"`, `"emergence_network"`, `"aurora"`. Settings keys are `vox_*`. `"vox_transcription_model"` is retired. Never rename or reuse a stored raw value: retire it and add a migration in `SettingsManager`.
 2. **Two Info.plists.** `vox/vox/Info.plist` (source tree) and the heredoc inside `scripts/build-app.sh` (what ships in vox.app). Any change must land in both.
 3. **The core flow requires no accessibility permission.** Features that need it must be opt-in and fall back to the clipboard.
 4. **Secrets live in the Keychain** (`CredentialStore`). Never in UserDefaults, never logged. The repo is public: no real key in a test, ever.

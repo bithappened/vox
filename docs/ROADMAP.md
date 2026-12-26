@@ -44,6 +44,7 @@ Sizes: **S** ≈ under an hour, **M** ≈ one focused session, **L** = phased ac
 | R24 | Matrix recording indicator | M | R20 | | done | 2026-12-26 — Speech lights up falling code inside a glass cube. Full Screen fills the active display with rain. |
 | R25 | Singularity recording indicator | M | R20 | | done | 2026-12-26 — Speech builds a network of light. When the text arrives, the loops fold into a point and reopen in gold. |
 | R26 | Emergence recording indicator | M | R20 | | done | 2026-12-26 — Distant points of light respond to the same syllable. Full Screen puts the viewer inside the network. |
+| R27 | Indicator controls and menu | M | R24, R26 | | done | 2026-12-26 — Press ⇧F during dictation to toggle Full Screen. Drag to save a position. The menu gallery offers Cube, Rain, Orb and Network at every size. |
 
 ## Recommended order
 

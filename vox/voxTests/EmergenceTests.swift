@@ -78,11 +78,11 @@ final class EmergenceSceneTests: XCTestCase {
   }
 
   func testReduceMotionStopsTheCameraButLightStillTravels() {
-    play(90, .init(level: 0.5, reduceMotion: true, fillsDisplay: true))
+    play(90, .init(level: 0.5, reduceMotion: true, showsField: true))
     XCTAssertGreaterThan(scene.frame.echo[15], 0.9)
     XCTAssertEqual(scene.frame.breath, 0)
     XCTAssertTrue((0.1...0.3).contains(scene.frame.flow))
-    play(60, .init(phase: .transcribing, reduceMotion: true, fillsDisplay: true))
+    play(60, .init(phase: .transcribing, reduceMotion: true, showsField: true))
     XCTAssertEqual(scene.frame.motion, 0)
     XCTAssertEqual(scene.frame.drift, 0)
     XCTAssertTrue((0.3...0.6).contains(scene.frame.flow))
@@ -92,9 +92,9 @@ final class EmergenceSceneTests: XCTestCase {
     let frames = Int(ceil(EmergenceScene.closingTime * 60))
     for phase in [IndicatorPhase.listening, .transcribing, .success, .error] {
       for wide in [false, true] {
-        play(40, .init(phase: phase, fillsDisplay: wide))
+        play(40, .init(phase: phase, showsField: wide))
         XCTAssertEqual(scene.frame.opacity, 1)
-        play(frames, .init(phase: phase, isLeaving: true, fillsDisplay: wide))
+        play(frames, .init(phase: phase, isLeaving: true, showsField: wide))
         XCTAssertEqual(scene.frame.opacity, 0)
       }
     }
@@ -117,7 +117,7 @@ final class EmergenceSceneTests: XCTestCase {
         phase: phases[Int.random(in: phases.indices, using: &random)],
         isLive: Bool.random(using: &random), isLeaving: Bool.random(using: &random),
         level: Float.random(in: 0...1, using: &random), reduceMotion: Bool.random(using: &random),
-        fillsDisplay: Bool.random(using: &random))
+        showsField: Bool.random(using: &random))
       if index.isMultiple(of: 91) { now += 10 }
       let before = scene.frame
       play(4, input)
@@ -146,7 +146,7 @@ final class EmergenceRenderingTests: XCTestCase {
 
   func testOnlyFullScreenImmersesTheViewer() {
     for size in IndicatorSize.allCases {
-      XCTAssertEqual(RecordingAnimationStyle.emergence.fillsDisplay(at: size), size == .fullScreen)
+      XCTAssertEqual(RecordingAnimationStyle.emergenceNetwork.fillsDisplay(at: size), size == .fullScreen)
       XCTAssertFalse(RecordingAnimationStyle.singularity.fillsDisplay(at: size))
     }
   }
@@ -154,7 +154,7 @@ final class EmergenceRenderingTests: XCTestCase {
   func testTheUniformsMatchTheMetalLayout() {
     var scene = EmergenceScene()
     for tick in 0..<120 {
-      scene.advance(to: Double(tick) / 60, .init(level: Float(tick % 13) / 22, fillsDisplay: true))
+      scene.advance(to: Double(tick) / 60, .init(level: Float(tick % 13) / 22, showsField: true))
     }
     let size = CGSize(width: 960, height: 540)
     let values = scene.frame
@@ -169,7 +169,7 @@ final class EmergenceRenderingTests: XCTestCase {
     let layout = """
       struct Uniforms {
         float2 resolution;
-        float opacity, fillsDisplay;
+        float opacity, showsField;
         float light, motion, voice, breath;
         float drift, flow, order, working;
         float done, release, wave, fault;
@@ -209,7 +209,7 @@ final class EmergenceRenderingTests: XCTestCase {
     let painter = try XCTUnwrap(EmergenceScene.painter)
     var scene = EmergenceScene()
     for tick in 0...120 {
-      scene.advance(to: Double(tick) / 60, .init(level: 0.5, fillsDisplay: true))
+      scene.advance(to: Double(tick) / 60, .init(level: 0.5, showsField: true))
     }
     for size in [CGSize(width: 960, height: 540), CGSize(width: 540, height: 960)] {
       let image = try XCTUnwrap(painter.image(scene.uniforms(for: size), size: size)).image
@@ -245,7 +245,7 @@ final class EmergenceRenderingTests: XCTestCase {
     for tick in 0...382 {
       let time = Double(tick) / 60
       var input = Self.script(at: time)
-      input.fillsDisplay = true
+      input.showsField = true
       full.advance(to: time, input)
       guard [79, 164, 262, 314, 380].contains(tick) else { continue }
       let image = try XCTUnwrap(painter.image(full.uniforms(for: wide), size: wide)).image

@@ -10,6 +10,13 @@ struct Shortcut: Codable, Equatable {
   static let standard = Shortcut(
     keyCode: UInt32(kVK_ANSI_R), modifiers: UInt32(cmdKey | shiftKey))
 
+  static let toggleSize = Shortcut(keyCode: UInt32(kVK_ANSI_F), modifiers: UInt32(shiftKey))
+
+  /// Only this temporary shortcut can use a shifted letter on its own.
+  var isUsableForSize: Bool {
+    isUsable || (modifiers == UInt32(shiftKey) && keyLabel.count == 1 && keyLabel.first?.isLetter == true)
+  }
+
   /// A shortcut takes its keys away from every other app while vox runs. A bare
   /// letter would make that letter impossible to type, so only function keys may
   /// stand alone.

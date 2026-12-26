@@ -27,7 +27,7 @@ enum MatrixShader {
     float lift, rain;
     float light, voice, turn, flash;
     float listening, working, done, fault;
-    float fillsDisplay, motion, entrance, crest;
+    float showsField, motion, entrance, crest;
     float levels[8];
   };
 
@@ -196,7 +196,7 @@ enum MatrixShader {
 
   fragment Scene sceneFragment(Quad in [[stage_in]], constant Uniforms &u [[buffer(0)]],
                                texture2d<float> atlas [[texture(0)]]) {
-    if (u.fillsDisplay > 0.5) return digitalRain(in.uv, u, atlas);
+    if (u.showsField > 0.5) return digitalRain(in.uv, u, atlas);
     float2 screen = (in.uv - 0.5) * float2(3.69, -3.44);
     float2 view = (screen - float2(0.0, 0.095 + u.lift)) / u.scale;
     float2 s = sin(u.angle), c = cos(u.angle);
@@ -235,8 +235,8 @@ enum MatrixShader {
     }
     sum /= float(taps * taps);
     float edge = 1.0 - smoothstep(0.438, 0.49, max(abs(in.uv.x - 0.5), abs(in.uv.y - 0.5)));
-    if (u.fillsDisplay > 0.5) edge = 1.0;
-    float3 glow = bloom.sample(smooth, in.uv).rgb * (u.fillsDisplay > 0.5 ? 0.072 : 0.043);
+    if (u.showsField > 0.5) edge = 1.0;
+    float3 glow = bloom.sample(smooth, in.uv).rgb * (u.showsField > 0.5 ? 0.072 : 0.043);
     float3 color = encode(saturate(1.0 - (1.0 - sum.rgb) * exp(-glow)));
     float alpha = max(sum.a, max(color.r, max(color.g, color.b)));
     return dithered(color, alpha, in.position.xy) * edge * u.opacity;

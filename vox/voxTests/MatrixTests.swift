@@ -146,7 +146,7 @@ final class MatrixRenderingTests: XCTestCase {
       values.angle.x, values.angle.y, values.lift, values.rain,
       values.light, values.voice, values.turn, values.flash,
       values.listening, values.working, values.done, values.fault,
-      values.fillsDisplay, values.motion, values.entrance, values.crest
+      values.showsField, values.motion, values.entrance, values.crest
     ]
     fields += (0..<8).map { values.levels[$0] }
     XCTAssertEqual(bytes, fields.withUnsafeBytes { Array($0) })
@@ -158,7 +158,7 @@ final class MatrixRenderingTests: XCTestCase {
         float lift, rain;
         float light, voice, turn, flash;
         float listening, working, done, fault;
-        float fillsDisplay, motion, entrance, crest;
+        float showsField, motion, entrance, crest;
         float levels[8];
       };
       """
@@ -204,7 +204,7 @@ final class MatrixRenderingTests: XCTestCase {
     for size in [CGSize(width: 960, height: 540), CGSize(width: 540, height: 960)] {
       var scene = MatrixScene()
       for tick in 0...120 {
-        scene.advance(to: Double(tick) / 60, .init(level: 0.55, fillsDisplay: true))
+        scene.advance(to: Double(tick) / 60, .init(level: 0.55, showsField: true))
       }
       let image = try XCTUnwrap(painter.image(scene.uniforms(for: size), size: size)).image
       let data = try XCTUnwrap(image.dataProvider?.data)

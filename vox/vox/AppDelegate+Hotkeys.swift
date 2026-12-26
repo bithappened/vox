@@ -12,6 +12,61 @@ enum HotKey: UInt32 {
   case record = 1
   case escape = 2
   case enter = 3
+  case size = 4
+}
+
+/// Shift-F also types a capital F. Release the registration as soon as dictation
+/// ends, including when the user cancels or vox needs to show a permission dialog.
+@MainActor
+final class SizeHotKey {
+  typealias Release = () -> Void
+  private let register: (Shortcut) -> Release?
+  private var unregister: Release?
+  private var held = false
+  private var busy = false
+  private var capturing = false
+
+  init(register: @escaping (Shortcut) -> Release?) { self.register = register }
+  var registered: Bool { unregister != nil }
+
+  func shouldToggle(isPress: Bool) -> Bool {
+    guard registered && busy else { return false }
+    defer { held = isPress }
+    return isPress && !held
+  }
+
+  func beginCapture() {
+    capturing = true
+    release()
+  }
+
+  /// Test the proposed key with macOS. Keep it only if a dictation is active.
+  func claim(_ shortcut: Shortcut) -> Bool {
+    release()
+    guard let undo = register(shortcut) else { return false }
+    capturing = false
+    if busy { unregister = undo } else { undo() }
+    return true
+  }
+
+  @discardableResult
+  func update(busy: Bool, shortcut: Shortcut) -> Bool {
+    self.busy = busy
+    if !busy { release() }
+    guard busy, !capturing, !registered else { return true }
+    return claim(shortcut)
+  }
+
+  func cancelCapture(_ shortcut: Shortcut) {
+    capturing = false
+    update(busy: busy, shortcut: shortcut)
+  }
+
+  func release() {
+    unregister?()
+    unregister = nil
+    held = false
+  }
 }
 
 extension AppDelegate {
@@ -72,6 +127,8 @@ extension AppDelegate {
     case (.record, false):
       perform(gesture.released(
         behavior: SettingsManager.shared.getHotkeyBehavior(), liveSince: flow.liveSince, now: time))
+    case (.size, _):
+      if sizeHotKey.shouldToggle(isPress: isPress) { settingsModel.toggleSize() }
     case (.escape, true):
       if flow.isRecording { cancelRecording() } else { cancelTranscription() }
     case (.enter, true):
@@ -115,21 +172,28 @@ extension AppDelegate {
     unregister(&recordHotKeyRef)
   }
 
-  /// Esc and Return belong to vox only while they mean something: both during a
-  /// recording, Esc alone while a transcription can be cancelled.
+  func registerSizeShortcut(_ shortcut: Shortcut) -> SizeHotKey.Release? {
+    guard let ref = register(.size, keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) else { return nil }
+    return { UnregisterEventHotKey(ref) }
+  }
+
+  /// Esc and the size shortcut last through transcription. Return only stops a recording.
   func updateFlowHotKeys() {
-    // macOS is asking whether vox may use the mic. Return and Esc answer that dialog.
-    if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-      unregister(&escHotKeyRef)
-      unregister(&enterHotKeyRef)
-      return
+    let busy = flow.isRecording || flow.isTranscribing
+    let asking = AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined
+    let shortcut = SettingsManager.shared.getSizeShortcut()
+    if !sizeHotKey.update(busy: busy && !asking, shortcut: shortcut) {
+      settingsModel.sizeShortcutProblem = "Another app is using \(shortcut.displayName). Choose another shortcut."
+    } else if sizeHotKey.registered {
+      settingsModel.sizeShortcutProblem = nil
     }
-    if flow.isRecording || flow.isTranscribing {
+    // Return and Esc must still answer the microphone permission dialog.
+    if busy && !asking {
       if escHotKeyRef == nil { escHotKeyRef = register(.escape, keyCode: UInt32(kVK_Escape)) }
     } else {
       unregister(&escHotKeyRef)
     }
-    if flow.isRecording {
+    if flow.isRecording && !asking {
       if enterHotKeyRef == nil { enterHotKeyRef = register(.enter, keyCode: UInt32(kVK_Return)) }
     } else {
       unregister(&enterHotKeyRef)
@@ -137,6 +201,7 @@ extension AppDelegate {
   }
 
   func unregisterAllHotKeys() {
+    sizeHotKey.release()
     unregister(&recordHotKeyRef)
     unregister(&escHotKeyRef)
     unregister(&enterHotKeyRef)

@@ -51,6 +51,14 @@ final class StatusViewModel: ObservableObject {
   @Published var animationStyle: RecordingAnimationStyle = .tinyRobot
   @Published var indicatorSize: IndicatorSize = .medium
   @Published var position: StatusWindowPosition = .topRight
+  @Published var placement: IndicatorPlacement?
+
+  /// Near either edge, leave space for the caption to grow toward the middle.
+  var layoutPosition: StatusWindowPosition {
+    guard position == .custom, let placement else { return position }
+    return placement.xFraction < 0.5 ? .topLeft : .topRight
+  }
+
   /// True from the moment the window starts to go until it is gone.
   @Published var isLeaving = false
   /// A short-lived message that takes the caption's place without changing the
@@ -67,11 +75,11 @@ struct CompactStatusView: View {
 
   var body: some View {
     let stage = StageLayout(
-      style: viewModel.animationStyle, size: viewModel.indicatorSize, position: viewModel.position)
+      style: viewModel.animationStyle, size: viewModel.indicatorSize, position: viewModel.layoutPosition)
     ZStack(alignment: .topLeading) {
       // An ambient style draws on the edges of the screen. This window then only
       // carries error messages.
-      if viewModel.animationStyle.isCharacter, let phase = viewModel.state.phase {
+      if !viewModel.animationStyle.usesAmbientWindow(at: viewModel.indicatorSize), let phase = viewModel.state.phase {
         indicator(phase: phase)
           .frame(width: stage.figure.width, height: stage.figure.height)
           .offset(x: stage.figure.minX, y: stage.figure.minY)
@@ -119,18 +127,20 @@ struct StageLayout: Equatable {
       return
     }
     let scale = size.scale(for: style)
-    let design = style.isCharacter ? style.recordingFrameSize : .zero
+    let floating = !style.usesAmbientWindow(at: size)
+    let design = floating ? style.recordingFrameSize : .zero
     let figure = CGSize(width: design.width * scale, height: design.height * scale)
-    captionScale = style.isCharacter ? max(1, pow(scale, 0.35)) : 1
-    let width = max(figure.width, CaptionChip.widest * captionScale) + 2 * Self.padding
+    captionScale = floating ? max(1, pow(scale, 0.35)) : 1
+    let extra = max(0, CaptionChip.widest * captionScale - figure.width)
+    let width = figure.width + extra + 2 * Self.padding
 
     // The figure keeps to its corner of the screen, and a long caption grows away
     // from it.
     let left: CGFloat
     switch size == .fullScreen && style.isCharacter ? .centerTop : position {
     case .topLeft, .bottomLeft: left = Self.padding
-    case .topRight, .bottomRight: left = width - figure.width - Self.padding
-    case .centerTop: left = (width - figure.width) / 2
+    case .topRight, .bottomRight: left = Self.padding + extra
+    case .centerTop, .center, .custom: left = Self.padding + extra / 2
     }
     self.figure = CGRect(origin: CGPoint(x: left, y: 0), size: figure)
 
@@ -148,7 +158,8 @@ final class StatusWindowController: NSObject, FloatingIndicator {
   let viewModel = StatusViewModel()
 
   private let settings: SettingsManager
-  private var window: NSPanel?
+  private var window: IndicatorPanel?
+  var onPlacementChange: (() -> Void)?
   private var hostingView: NSHostingView<CompactStatusView>?
   private var isVisible = false
   private var hideWorkItem: DispatchWorkItem?
@@ -190,6 +201,7 @@ final class StatusWindowController: NSObject, FloatingIndicator {
   func readSettings() {
     viewModel.animationStyle = settings.getAnimationStyle()
     viewModel.indicatorSize = settings.getIndicatorSize()
+    viewModel.placement = settings.placement
     viewModel.position = settings.getPosition()
   }
 
@@ -257,7 +269,7 @@ final class StatusWindowController: NSObject, FloatingIndicator {
 
   private func ensureWindow() {
     guard window == nil else { return }
-    let panel = NSPanel(
+    let panel = IndicatorPanel(
       contentRect: NSRect(x: 0, y: 0, width: 200, height: 60),
       styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered,
@@ -268,7 +280,8 @@ final class StatusWindowController: NSObject, FloatingIndicator {
     panel.backgroundColor = .clear
     panel.isOpaque = false
     panel.hasShadow = false
-    panel.ignoresMouseEvents = true
+    panel.ignoresMouseEvents = viewModel.indicatorSize == .fullScreen
+    panel.onDrop = { [weak self] point in self?.rememberPlacement(at: point) }
     panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
     panel.alphaValue = 0
     let hosting = NSHostingView(rootView: CompactStatusView(viewModel: viewModel))
@@ -282,8 +295,9 @@ final class StatusWindowController: NSObject, FloatingIndicator {
   private func placeWindow() {
     guard let window else { return }
     let stage = StageLayout(
-      style: viewModel.animationStyle, size: viewModel.indicatorSize, position: viewModel.position)
-    let frame = NSRect(origin: homeOrigin(for: stage.size), size: stage.size)
+      style: viewModel.animationStyle, size: viewModel.indicatorSize, position: viewModel.layoutPosition)
+    window.ignoresMouseEvents = viewModel.indicatorSize == .fullScreen
+    let frame = NSRect(origin: homeOrigin(for: stage), size: stage.size)
     if window.frame != frame { window.setFrame(frame, display: true) }
   }
 
@@ -294,7 +308,13 @@ final class StatusWindowController: NSObject, FloatingIndicator {
     transitionID += 1
     isVisible = true
     viewModel.isLeaving = false
-    let home = homeOrigin(for: window.frame.size)
+    let home = window.frame.origin
+
+    if window.displayIsAsleep {
+      window.alphaValue = 1
+      window.orderFrontRegardless()
+      return
+    }
 
     // On its way out: turn around where it is.
     if window.isVisible || reduceMotion {
@@ -321,7 +341,7 @@ final class StatusWindowController: NSObject, FloatingIndicator {
     viewModel.isLeaving = true
     transitionID += 1
     let token = transitionID
-    let closing = reduceMotion || !viewModel.animationStyle.isCharacter
+    let closing = reduceMotion || window?.displayIsAsleep == true || !viewModel.animationStyle.isCharacter
       ? 0 : viewModel.animationStyle.closingTime
     DispatchQueue.main.asyncAfter(deadline: .now() + closing) { [weak self] in
       // Shown again in the meantime.
@@ -332,18 +352,31 @@ final class StatusWindowController: NSObject, FloatingIndicator {
 
   private func fadeOut(_ token: Int) {
     guard let window else { return }
-    NSAnimationContext.runAnimationGroup({ context in
-      context.duration = reduceMotion ? 0.12 : 0.18
+    if window.displayIsAsleep {
+      window.alphaValue = 0
+      finishHiding()
+      return
+    }
+    let duration = reduceMotion ? 0.12 : 0.18
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = duration
       context.timingFunction = CAMediaTimingFunction(name: .easeIn)
       window.animator().alphaValue = 0
-    }, completionHandler: { [weak self] in
+    }
+    // AppKit can suspend animation callbacks while the display sleeps. Release
+    // the Metal view on schedule, unless a new dictation needs the panel.
+    DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
       guard let self, token == self.transitionID else { return }
-      window.orderOut(nil)
-      self.viewModel.state = .hidden
-      self.viewModel.isLeaving = false
-      self.viewModel.transientNotice = nil
-      self.viewModel.level = 0
-    })
+      self.finishHiding()
+    }
+  }
+
+  private func finishHiding() {
+    window?.orderOut(nil)
+    viewModel.state = .hidden
+    viewModel.isLeaving = false
+    viewModel.transientNotice = nil
+    viewModel.level = 0
   }
 
   // MARK: Placement
@@ -351,7 +384,23 @@ final class StatusWindowController: NSObject, FloatingIndicator {
   /// How far figure and caption keep from the edges of the screen.
   private static let margin: CGFloat = 22
 
-  private func homeOrigin(for size: NSSize) -> NSPoint {
+  private func rememberPlacement(at mouse: NSPoint) {
+    guard let window, viewModel.indicatorSize != .fullScreen,
+          let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? window.screen else { return }
+    let stage = StageLayout(
+      style: viewModel.animationStyle, size: viewModel.indicatorSize, position: viewModel.layoutPosition)
+    let center = CGPoint(
+      x: window.frame.minX + stage.figure.midX, y: window.frame.maxY - stage.figure.midY)
+    settings.savePlacement(IndicatorPlacement(
+      center: center, visibleFrame: screen.visibleFrame, display: screen.indicatorDisplayID))
+    viewModel.placement = settings.placement
+    viewModel.position = .custom
+    placeWindow()
+    onPlacementChange?()
+  }
+
+  private func homeOrigin(for stage: StageLayout) -> NSPoint {
+    let size = stage.size
     guard let screen = NSScreen.main else { return .zero }
     if viewModel.animationStyle.fillsDisplay(at: viewModel.indicatorSize) { return screen.frame.origin }
     let area = screen.visibleFrame
@@ -372,6 +421,12 @@ final class StatusWindowController: NSObject, FloatingIndicator {
     case .topLeft: return NSPoint(x: left, y: top)
     case .bottomLeft: return NSPoint(x: left, y: bottom)
     case .centerTop: return NSPoint(x: area.midX - size.width / 2, y: top)
+    case .center:
+      return NSPoint(x: area.midX - stage.figure.midX, y: area.midY + stage.figure.midY - size.height)
+    case .custom:
+      guard let placement = viewModel.placement else { return NSPoint(x: right, y: top) }
+      let saved = NSScreen.screens.first { $0.indicatorDisplayID == placement.display }
+      return placement.origin(in: saved?.visibleFrame ?? area, stage: stage)
     }
   }
 }

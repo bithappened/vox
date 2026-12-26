@@ -4,6 +4,8 @@ import SwiftUI
 /// Shows the shortcut as key caps. A click makes it wait for a new one.
 struct ShortcutField: View {
   @ObservedObject var model: SettingsModel
+  var forSize = false
+  private var shortcut: Shortcut { forSize ? model.sizeShortcut : model.shortcut }
   @State private var isListening = false
   @State private var monitor: Any?
   @State private var wiggle: CGFloat = 0
@@ -14,7 +16,7 @@ struct ShortcutField: View {
         if isListening {
           Text("Press the new shortcut").foregroundStyle(.secondary)
         } else {
-          KeyCaps(model.shortcut.keyCaps)
+          KeyCaps(shortcut.keyCaps)
         }
       }
       .frame(minWidth: 92, minHeight: 22)
@@ -31,7 +33,7 @@ struct ShortcutField: View {
     .buttonStyle(.plain)
     .modifier(Wiggle(progress: wiggle))
     .help(isListening ? "Esc keeps the old one" : "Click to change")
-    .accessibilityLabel("Recording shortcut, \(model.shortcut.displayName)")
+    .accessibilityLabel("\(forSize ? "Full Screen" : "Recording") shortcut, \(shortcut.displayName)")
     .accessibilityHint("Changes the shortcut")
     .onDisappear(perform: stop)
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stop() }
@@ -39,12 +41,12 @@ struct ShortcutField: View {
 
   private func listen() {
     isListening = true
-    model.beginShortcutCapture()
+    if forSize { model.beginSizeShortcutCapture() } else { model.beginShortcutCapture() }
     monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
       let escape: UInt16 = 53
       if event.keyCode == escape && event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) {
         stop()
-      } else if model.finishShortcutCapture(Shortcut(event: event)) {
+      } else if accept(Shortcut(event: event)) {
         endListening()
       } else {
         withAnimation(.linear(duration: 0.35)) { wiggle += 1 }
@@ -53,9 +55,13 @@ struct ShortcutField: View {
     }
   }
 
+  private func accept(_ shortcut: Shortcut) -> Bool {
+    forSize ? model.finishSizeShortcutCapture(shortcut) : model.finishShortcutCapture(shortcut)
+  }
+
   private func stop() {
     guard isListening else { return }
-    model.cancelShortcutCapture()
+    if forSize { model.cancelSizeShortcutCapture() } else { model.cancelShortcutCapture() }
     endListening()
   }
 

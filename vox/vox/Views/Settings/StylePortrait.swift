@@ -88,15 +88,19 @@ final class PortraitAlbum: ObservableObject {
   }
 
   nonisolated static func picture(of style: RecordingAnimationStyle) -> CGImage? {
-    style.scene.flatMap { picture(of: $0) }
+    style.scene.flatMap { picture(of: $0, field: style.showsField) }
   }
 
-  private nonisolated static func picture<Scene: ShaderScene>(of type: Scene.Type) -> CGImage? {
+  private nonisolated static func picture<Scene: ShaderScene>(of type: Scene.Type, field: Bool) -> CGImage? {
     var scene = Scene()
     // Up to a second longer, if that moment falls into a blink.
     for step in 0...264 where step <= 204 || !scene.eyesAreOpen {
       let time = Double(step) / 60
-      scene.advance(to: 1000 + time, IndicatorInput(level: DemoDictation.voice(at: time)))
+      scene.advance(to: 1000 + time, IndicatorInput(level: DemoDictation.voice(at: time), showsField: field))
+    }
+    if field {
+      let size = StylePortrait.size.applying(.init(scaleX: pixelsPerPoint, y: pixelsPerPoint))
+      return Scene.painter?.image(scene.uniforms(for: size), size: size, detail: 3)?.image
     }
     let (center, height) = Scene.portrait
     let frame = Scene.designSize

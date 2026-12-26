@@ -25,8 +25,10 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
   case fireflies = "fireflies"          // Fireflies — a jar full of them
   case mycelium = "mycelium"            // Mycelium — a block of forest floor
   case matrix = "matrix"               // Matrix — green code falling through glass
+  case matrixRain = "matrix_rain"
   case singularity = "singularity"     // Singularity — a network of light
   case emergence = "emergence"           // Emergence — a field of connected lights
+  case emergenceNetwork = "emergence_network"
   case aurora = "aurora"                // Aurora — edge-lit polar light, no veil
 
   var id: String { rawValue }
@@ -36,9 +38,48 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
   var isAmbient: Bool { self == .aurora }
   var isCharacter: Bool { !isAmbient }
 
-  /// These scenes draw into the corners of the active display.
+  static let families = allCases.filter { $0.family == $0 }
+
+  var family: Self {
+    switch self {
+    case .matrixRain: return .matrix
+    case .emergenceNetwork: return .emergence
+    default: return self
+    }
+  }
+
+  var variants: [Self] {
+    switch family {
+    case .matrix: return [.matrix, .matrixRain]
+    case .emergence: return [.emergence, .emergenceNetwork]
+    default: return []
+    }
+  }
+
+  var variantName: String {
+    switch self {
+    case .matrix: return "Cube"
+    case .matrixRain: return "Rain"
+    case .emergence: return "Orb"
+    case .emergenceNetwork: return "Network"
+    default: return displayName
+    }
+  }
+
+  var menuTitle: String {
+    variants.isEmpty ? displayName : "\(family.displayName) · \(variantName)"
+  }
+
+  var showsField: Bool { self == .matrixRain || self == .emergenceNetwork }
+  var usesPanel: Bool { showsField || self == .aurora }
+
+  func usesAmbientWindow(at size: IndicatorSize) -> Bool {
+    isAmbient && size == .fullScreen
+  }
+
+  /// Only the two open views paint to every corner of the display.
   func fillsDisplay(at size: IndicatorSize) -> Bool {
-    size == .fullScreen && (self == .matrix || self == .emergence)
+    showsField && size == .fullScreen
   }
 
   var displayName: String {
@@ -52,8 +93,10 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .fireflies: return "Fireflies"
     case .mycelium: return "Mycelium"
     case .matrix: return "Matrix"
+    case .matrixRain: return "Matrix Rain"
     case .singularity: return "Singularity"
     case .emergence: return "Emergence"
+    case .emergenceNetwork: return "Emergence Network"
     case .aurora: return "Aurora"
     }
   }
@@ -77,12 +120,14 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .mycelium:
       return "A piece of forest floor. Glowing threads grow in its earth as you speak."
     case .matrix:
-      return "Your voice lights up the falling code. Choose Full Screen to fill the display with rain."
+      return "Your voice lights up the code falling through a glass cube."
+    case .matrixRain:
+      return "Green code falls faster as you speak."
     case .singularity:
       return "Your voice weaves a network of light. The strands meet as the text takes shape."
     case .emergence: return "Thousands of points of light move together as you speak."
-    case .aurora:
-      return "Polar light along the edges of your screen. It never covers your work."
+    case .emergenceNetwork: return "Your voice travels through a network that stretches beyond the frame."
+    case .aurora: return "Polar light rises and falls with your voice."
     }
   }
 
@@ -97,9 +142,9 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .constellation: return "star"
     case .fireflies: return "aqi.low"
     case .mycelium: return "point.3.connected.trianglepath.dotted"
-    case .matrix: return "textformat.123"
+    case .matrix, .matrixRain: return "textformat.123"
     case .singularity: return "atom"
-    case .emergence: return "sparkles"
+    case .emergence, .emergenceNetwork: return "sparkles"
     case .aurora: return "water.waves"
     }
   }
@@ -115,18 +160,20 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .constellation: return ConstellationScene.self
     case .fireflies: return FirefliesScene.self
     case .mycelium: return MyceliumScene.self
-    case .matrix: return MatrixScene.self
+    case .matrix, .matrixRain: return MatrixScene.self
     case .singularity: return SingularityScene.self
-    case .emergence: return EmergenceScene.self
+    case .emergence, .emergenceNetwork: return EmergenceScene.self
     case .aurora: return nil
     }
   }
 
-  var recordingFrameSize: CGSize { scene?.designSize ?? .zero }
+  var recordingFrameSize: CGSize {
+    usesPanel ? CGSize(width: 288, height: 162) : scene?.designSize ?? .zero
+  }
 
   /// Empty space each floating character keeps at the bottom of its frame. The
   /// caption moves up into it (see `StageLayout`).
-  var chipHeadroom: CGFloat { scene?.headroom ?? 0 }
+  var chipHeadroom: CGFloat { usesPanel ? -5 : scene?.headroom ?? 0 }
 
   /// How long the style takes to leave the screen before its window may fade.
   var closingTime: TimeInterval { scene?.closingTime ?? 0 }
@@ -147,9 +194,9 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .constellation: return Color(red: 0.64, green: 0.78, blue: 1.0)
     case .fireflies: return Color(red: 0.84, green: 0.93, blue: 0.42)
     case .mycelium: return Color(red: 0.42, green: 0.88, blue: 0.86)
-    case .matrix: return Color(red: 0.22, green: 1.0, blue: 0.51)
+    case .matrix, .matrixRain: return Color(red: 0.22, green: 1.0, blue: 0.51)
     case .singularity: return Color(red: 0.58, green: 0.76, blue: 1.0)
-    case .emergence: return Color(red: 1, green: 0.83, blue: 0.52)
+    case .emergence, .emergenceNetwork: return Color(red: 1, green: 0.83, blue: 0.52)
     case .aurora: return Color(red: 0.36, green: 0.93, blue: 0.71)
     }
   }
@@ -157,8 +204,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
 
 // MARK: - Indicator size
 
-/// Discrete sizes for the recording indicator. Only the character styles scale;
-/// ambient Aurora ignores this. Raw values are stable so saved preferences keep loading.
+/// Raw values are stable so saved preferences keep loading.
 enum IndicatorSize: String, CaseIterable, Identifiable {
   case small
   case medium
@@ -214,23 +260,53 @@ enum StatusIndicatorFactory {
     style: RecordingAnimationStyle, phase: IndicatorPhase, level: Float, size: IndicatorSize,
     isLive: Bool = true, isLeaving: Bool = false
   ) -> some View {
-    if let scene = style.scene {
-      figure(
-        scene, phase: phase, level: max(0, min(1, level)), scale: size.scale(for: style),
-        fillsDisplay: style.fillsDisplay(at: size), isLive: isLive,
-        isLeaving: isLeaving
-      )
-      .id(style)
+    let scale = size.scale(for: style)
+    let panel = style.usesPanel && size != .fullScreen
+    let frame = style.recordingFrameSize
+    Group {
+      if style == .aurora {
+        ZStack {
+          NightSky()
+          AuroraSurface(phase: phase, level: level)
+            .opacity(isLive && !isLeaving ? 1 : 0)
+        }
+        .accessibilityLabel("Aurora")
+      } else if let scene = style.scene {
+        figure(
+          scene, phase: phase, level: max(0, min(1, level)), scale: scale,
+          showsField: style.showsField, isLive: isLive, isLeaving: isLeaving)
+          .id(style)
+      }
     }
+    .frame(width: panel ? frame.width * scale : nil, height: panel ? frame.height * scale : nil)
+    .modifier(PanelFinish(enabled: style.usesPanel, radius: panel ? 16 * scale : 0))
   }
 
   private static func figure<Scene: ShaderScene>(
     _ scene: Scene.Type, phase: IndicatorPhase, level: Float, scale: CGFloat,
-    fillsDisplay: Bool, isLive: Bool, isLeaving: Bool
+    showsField: Bool, isLive: Bool, isLeaving: Bool
   ) -> AnyView {
     AnyView(
       FigureView<Scene>(
         phase: phase, level: level, scale: scale, isLive: isLive, isLeaving: isLeaving,
-        fillsDisplay: fillsDisplay))
+        showsField: showsField))
+  }
+}
+
+/// Keep the same Metal view through a resize, so rain and network motion
+/// continue from the current frame. Full Screen only loses the glass edge.
+private struct PanelFinish: ViewModifier {
+  let enabled: Bool
+  let radius: CGFloat
+
+  func body(content: Content) -> some View {
+    if enabled {
+      let outline = RoundedRectangle(cornerRadius: radius, style: .continuous)
+      content.clipShape(outline)
+        .overlay(outline.strokeBorder(.white.opacity(radius > 0 ? 0.16 : 0), lineWidth: 0.8))
+        .shadow(color: .black.opacity(radius > 0 ? 0.22 : 0), radius: radius > 0 ? 5 : 0, y: 2)
+    } else {
+      content
+    }
   }
 }

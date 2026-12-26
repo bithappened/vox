@@ -33,7 +33,7 @@ struct EmergenceScene: ShaderScene {
     let hearing = awake && phase == .listening
     meter.listen(to: hearing ? input.level : 0, at: clock, step)
     frame.voice = meter.value
-    frame.fillsDisplay = input.fillsDisplay ? 1 : 0
+    frame.showsField = input.showsField ? 1 : 0
     frame.motion.approach(input.reduceMotion ? 0 : 1, in: 0.14, step)
     frame.light.approach(awake ? 1 : 0, in: awake ? 0.12 : 0.11, step)
     frame.working.approach(phase == .transcribing ? 1 : 0, in: 0.27, step)
@@ -72,7 +72,7 @@ struct EmergenceScene: ShaderScene {
 struct EmergenceUniforms {
   var resolution = SIMD2<Float>.zero
   var opacity: Float = 0
-  var fillsDisplay: Float = 0
+  var showsField: Float = 0
   var light: Float = 0
   var motion: Float = 0
   var voice: Float = 0

@@ -5,9 +5,9 @@ clipboard. OpenAI does the transcription, with your own API key.
 
 ## What it does
 
-- **One shortcut.** Tap `⌘⇧R` to start and again to stop, or hold it while you talk. You can choose another shortcut in Settings.
+- **Start and stop.** Tap `⌘⇧R` to start and again to stop, or hold it while you talk. You can choose another shortcut in Settings.
 - **Twelve indicators.** Choose a figure that moves with your voice or let Aurora light the edges of your screen. Preview each style in **Settings › Indicator**.
-- **Nothing you say gets lost.** vox writes the recording to disk while you talk, and can read it even after a crash or a power cut. If OpenAI can't be reached, it tries four times and then keeps the recording. The menu has **Retry a Recording**. If a text is wrong or incomplete, **Transcribe Again** sends your last recording once more. vox keeps only that one, until your next dictation.
+- **Nothing you say gets lost.** vox writes the recording to disk while you talk, and can read it even after a crash or a power cut. If OpenAI can't be reached, it tries four times and then keeps the recording. Choose **Retry Recording** in the menu. If a text is wrong or incomplete, **… › Transcribe Again** sends your last recording once more. vox keeps only that one, until your next dictation.
 - **Names and terms.** Give vox the names and technical terms you use, so that they are spelled your way.
 - **Types for you, if you want.** vox can insert the text at your cursor and leave your clipboard as it was. This is off until you turn it on.
 - **History.** The last 20,000 dictations, with search.
@@ -19,14 +19,23 @@ In **Settings › Indicator**, choose **Singularity** to see a network of light 
 you speak. When the text arrives, the strands fold into a single point and reopen
 in gold. With Reduce Motion on, the network stays in place and the light moves slowly.
 
-**Emergence** shows the network from farther away. As you speak, distant points
-of light respond together. Choose **Full Screen** to see the network from inside.
-The connections extend to every edge of the display.
+Click the indicator name at the bottom of the menu to open the gallery. Choose
+**Matrix** for falling green code or **Emergence** for a network of lights that
+respond together as you speak. Each has two views at every size.
 
-Choose **Matrix** for green code that falls faster as you speak.
-Small through Extra Large show the rain inside a glass cube. **Full Screen** covers the
-active display with rain and keeps the timer near the bottom. Clicks still reach the
-apps underneath.
+| Indicator | Inside a shape | Across the whole view |
+|-----------|----------------|-----------------------|
+| Matrix | Cube | Rain |
+| Emergence | Orb | Network |
+
+In Full Screen, Rain and Network reach every edge of the display. Cube and Orb
+stay centered. Clicks pass through all full-screen indicators.
+
+Drag a smaller indicator to place it. vox remembers the spot across styles and
+relaunches. **Position** also offers the four corners, **Center Top** and **Center**.
+After trying a preset, choose **Custom** to return to your last drop.
+
+<img src="docs/menu.png" alt="The vox menu during recording with Emergence in an orb" width="390">
 
 <img src="docs/indicators.png" alt="The Indicator pane with Emergence selected and all twelve styles visible" width="560">
 
@@ -56,14 +65,20 @@ asks for the microphone again after every new build.
 | Key | What it does |
 |-----|--------------|
 | `⌘⇧R` | Tap to start and stop, or hold while you talk |
-| `Return` | While recording: finish and transcribe |
-| `Esc` | While recording: cancel. While transcribing: stop, and keep the recording |
+| `Return` | Finish recording and transcribe |
+| `Esc` | Cancel recording or stop transcription and keep the audio for retry |
+| `⇧F` | Switch between Full Screen and your last smaller size during recording or transcription |
+| `⌘1` through `⌘5` | Copy a recent transcript while the menu is open, newest first |
 
 A recording of three seconds or more that you cancelled can be brought back from the menu
 for ten minutes.
 
-vox registers `Return` and `Esc` only while it records or transcribes. At all other times
-they belong to your other apps.
+While vox records or transcribes, pressing `⇧F` in any app changes the indicator size.
+To type capital F during dictation, pick a different shortcut in
+**Settings › Indicator › Toggle Full Screen**. The first time you leave Full Screen,
+vox uses Medium if you haven't chosen a smaller size.
+
+Right-click the menu bar icon for the standard macOS menu.
 
 ## Permissions
 
@@ -77,7 +92,7 @@ is** also needs Accessibility access, and Settings asks for it when you turn tha
 | Your OpenAI key | The Keychain, as `so.kubo.vox` |
 | Settings | The preferences of `com.vox.app` |
 | History | `~/Library/Application Support/vox/entries.json` |
-| Recordings | Next to it: `pending/` waits for a transcript, `last/` is the one that **Transcribe Again** sends, `cancelled/` can be brought back for ten minutes |
+| Recordings | Next to it: `pending/` waits for a transcript, `last/` is the one that **… › Transcribe Again** sends, `cancelled/` can be brought back for ten minutes |
 | Log | `~/Library/Logs/vox/vox.log` |
 
 `make uninstall` removes the app and leaves all of this where it is.

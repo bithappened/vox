@@ -10,8 +10,8 @@ struct StyleStage: View {
   var body: some View {
     ZStack {
       NightSky()
-      if style.isAmbient {
-        AuroraStage(demo: demo)
+      if style.usesAmbientWindow(at: size) {
+        AuroraSurface(phase: demo.phase, level: demo.level)
       } else {
         StatusIndicatorFactory.indicator(
           style: style, phase: demo.phase, level: demo.level,
@@ -34,18 +34,19 @@ struct StyleStage: View {
 }
 
 /// Aurora draws along the edges of the screen. Here the stage is the screen.
-private struct AuroraStage: NSViewRepresentable {
-  @ObservedObject var demo: DemoDictation
+struct AuroraSurface: NSViewRepresentable {
+  let phase: IndicatorPhase
+  let level: Float
 
   func makeNSView(context: Context) -> AuroraView {
     let view = AuroraView(frame: NSRect(x: 0, y: 0, width: 520, height: 236))
-    view.start(phase: demo.phase)
+    view.start(phase: phase)
     return view
   }
 
   func updateNSView(_ view: AuroraView, context: Context) {
-    view.setPhase(demo.phase)
-    if demo.phase == .listening { view.setLevel(demo.level) }
+    view.setPhase(phase)
+    if phase == .listening { view.setLevel(level) }
   }
 
   static func dismantleNSView(_ view: AuroraView, coordinator: ()) { view.stop() }

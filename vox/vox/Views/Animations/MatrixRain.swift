@@ -1,4 +1,4 @@
-/// The Full Screen scene uses the cube's alphabet, voice history and clock.
+/// The open rain scene uses the cube's alphabet, voice history and clock.
 /// It has no glass, shadow or transparent margin.
 enum MatrixRain {
   static let source = """
@@ -47,7 +47,7 @@ enum MatrixRain {
   }
 
   static Scene digitalRain(float2 uv, constant Uniforms &u, texture2d<float> atlas) {
-    float rows = clamp(u.resolution.y / 40.0, 22.0, 45.0);
+    float rows = clamp(u.resolution.y / 40.0, 12.0, 45.0);
     float lod = max(0.0, log2(64.0 * rows / u.resolution.y));
     float3 rain = cascade(uv, rows * 2.10, 2.0, lod + 1.82, u, atlas) * 0.041;
     rain += cascade(uv, rows * 1.42, 1.0, lod + 0.85, u, atlas) * 0.14;

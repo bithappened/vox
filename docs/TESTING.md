@@ -14,8 +14,10 @@ VOX_RENDER_QA_DIR=/tmp/qa swift test --filter ShihTzu
 | Variable | What it does |
 |----------|--------------|
 | `VOX_RENDER_QA_DIR=<folder>` | Draws storyboards of the styles, their phases and the menu-bar icons |
-| `VOX_ON_SCREEN_DIR=<folder>` | Photographs the Settings, Welcome and History windows. `VOX_PANES=indicator VOX_STYLE=matrix` shows the Indicator page with Matrix selected. Add `VOX_SIZE=full_screen` to preview the rain |
-| `VOX_SHOW_DIR=<folder>` | Runs whole dictations on screen and fails if a figure isn't there. `VOX_STYLES=matrix VOX_SIZE=full_screen` checks display coverage and click-through |
+| `VOX_ON_SCREEN_DIR=<folder>` | Photographs the Settings, Welcome and History windows. `VOX_PANES=indicator VOX_STYLE=matrix` shows the Indicator page with Matrix selected. Use `VOX_STYLE=matrix_rain VOX_SIZE=full_screen` for edge-to-edge rain |
+| `VOX_SHOW_DIR=<folder>` | Runs whole dictations on screen and fails if a figure isn't there. `VOX_STYLES=matrix_rain,emergence_network VOX_SIZE=full_screen` checks display coverage and click-through |
+| `VOX_MENU_DIR=<folder>` | Photographs the menu and gallery using sample transcripts |
+| `VOX_TEST_CONTROLS=1` | Checks Carbon registration and release of ⇧F, then exercises a drag and live resize behind the desktop. Run `swift test --filter IndicatorControlTests` when the shortcut is free |
 | `VOX_FILM_DIR=<folder>` | Films a dictation. `VOX_STYLE`, `VOX_SIZE` and `VOX_PAGE` take lists |
 | `VOX_SPEED=1` | Measures GPU time per frame. `VOX_STYLES` limits it |
 | `VOX_SOAK=60` | Plays that many dictations and fails if memory grows with each. `VOX_STYLES` limits it |

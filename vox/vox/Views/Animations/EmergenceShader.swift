@@ -7,7 +7,7 @@ enum EmergenceShader {
   static let source = """
   struct Uniforms {
     float2 resolution;
-    float opacity, fillsDisplay;
+    float opacity, showsField;
     float light, motion, voice, breath;
     float drift, flow, order, working;
     float done, release, wave, fault;
@@ -40,7 +40,7 @@ enum EmergenceShader {
   // The knots share a coordinate system with the light between them. Change
   // the arrangement of the knots and every connection moves with its ends.
   static Node node(uint2 ij, uint layer, constant Uniforms &u) {
-    bool wide = u.fillsDisplay > 0.5;
+    bool wide = u.showsField > 0.5;
     if (!wide) ij.x %= columns;
     uint id = ij.x + 101 * ij.y + 5101 * layer;
     float depth = float(layer);
@@ -111,7 +111,7 @@ enum EmergenceShader {
     float span = min(u.resolution.x, u.resolution.y);
     float2 aspect = span / u.resolution;
     float2 q = p.xy * (3.8 / (3.8 - p.z));
-    if (u.fillsDisplay < 0.5) {
+    if (u.showsField < 0.5) {
       // The curved boundary compresses the last few degrees of the view.
       float radius = length(q);
       float outer = max(0.0, radius - 0.605);
@@ -151,7 +151,7 @@ enum EmergenceShader {
     float strength = smoothstep(rank - 0.15, rank + 0.15, 0.38 + u.order * 0.41 + 0.37 * (u.working + u.done));
     strength *= axis == 2 ? 0.19 : 1.0;
     float power = (0.018 + 0.96 * strength) * (0.07 + 0.93 * hash(instance * 17));
-    float3 c = n.color * n.intensity * power * (span * mix(0.000187, 0.000215, u.fillsDisplay) / width);
+    float3 c = n.color * n.intensity * power * (span * mix(0.000187, 0.000215, u.showsField) / width);
     return {float4(pos, 0, 1), c, edge};
   }
 
@@ -176,11 +176,11 @@ enum EmergenceShader {
     float3 v = float3(hash(index+31), hash(index+81), hash(index+19)) - 0.5;
     float3 p = n.p;
     float size = 0.00135 + 0.0031 * sq(rank);
-    float energy = (0.09 + 0.42 * sq(pick)) * mix(0.38, 1.36, u.fillsDisplay);
+    float energy = (0.09 + 0.42 * sq(pick)) * mix(0.38, 1.36, u.showsField);
     if (kind == 0) {
       float star = pow(rank, 19.0);
       size = 0.0028 + 0.0109 * star;
-      energy = (0.32 + 6.0 * star) * mix(0.61, 1.00, u.fillsDisplay);
+      energy = (0.32 + 6.0 * star) * mix(0.61, 1.00, u.showsField);
     } else if (kind == 1 && pick > 0.59) {
       // A few pulses follow the connections exactly. They dim at the ends
       // so they can start the next crossing without a jump.
@@ -224,7 +224,7 @@ enum EmergenceShader {
     float2 p = (in.uv * 2.0 - 1.0) * u.resolution / min(u.resolution.x, u.resolution.y);
     p.y += 0.04;
     float r = length(p);
-    bool wide = u.fillsDisplay > 0.5;
+    bool wide = u.showsField > 0.5;
     float3 night = float3(0.00067, 0.002, 0.0058);
     float3 light = sum + air * 0.157;
     float alpha = 1.0;

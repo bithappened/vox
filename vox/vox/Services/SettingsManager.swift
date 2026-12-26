@@ -7,6 +7,8 @@ enum StatusWindowPosition: String, CaseIterable {
   case topLeft = "top-left"
   case bottomLeft = "bottom-left"
   case centerTop = "center-top"
+  case center
+  case custom
 
   var displayName: String {
     switch self {
@@ -15,6 +17,8 @@ enum StatusWindowPosition: String, CaseIterable {
     case .topLeft: return "Top Left"
     case .bottomLeft: return "Bottom Left"
     case .centerTop: return "Center Top"
+    case .center: return "Center"
+    case .custom: return "Custom"
     }
   }
 }
@@ -58,6 +62,10 @@ final class SettingsManager {
   // shut down on 26 February 2027. vox no longer reads it. Never reuse the key.
   private let animationStyleKey = "vox_recording_animation_style"
   private let indicatorSizeKey = "vox_recording_indicator_size"
+  private let lastSizeKey = "vox_last_floating_size"
+  private let auroraSizeKey = "vox_aurora_size"
+  private let sizeShortcutKey = "vox_size_shortcut"
+  private let placementKey = "vox_indicator_placement"
   private let hotkeyBehaviorKey = "vox_hotkey_behavior"
   private let shortcutKey = "vox_shortcut"
   private let soundKey = "vox_sound_feedback"
@@ -82,6 +90,7 @@ final class SettingsManager {
     self.credentialStore = credentialStore
     migrateLegacyAPIKeyIfNeeded()
     migrateLegacyAnimationStyleIfNeeded()
+    migrateIndicatorVariants()
   }
 
   // MARK: - API key
@@ -158,6 +167,17 @@ final class SettingsManager {
     return position
   }
 
+  var placement: IndicatorPlacement? {
+    guard let data = defaults.data(forKey: placementKey) else { return nil }
+    return try? JSONDecoder().decode(IndicatorPlacement.self, from: data)
+  }
+
+  func savePlacement(_ placement: IndicatorPlacement) {
+    guard let data = try? JSONEncoder().encode(placement) else { return }
+    defaults.set(data, forKey: placementKey)
+    savePosition(.custom)
+  }
+
   // MARK: - Vocabulary
 
   /// Names and terms OpenAI should expect to hear.
@@ -191,6 +211,31 @@ final class SettingsManager {
 
   func saveAnimationStyle(_ style: RecordingAnimationStyle) {
     defaults.set(style.rawValue, forKey: animationStyleKey)
+    if !style.variants.isEmpty {
+      defaults.set(style.rawValue, forKey: "vox_variant_\(style.family.rawValue)")
+    }
+  }
+
+  func preferredVariant(of family: RecordingAnimationStyle) -> RecordingAnimationStyle {
+    guard let raw = defaults.string(forKey: "vox_variant_\(family.family.rawValue)"),
+          let style = RecordingAnimationStyle(rawValue: raw), family.variants.contains(style)
+    else { return family }
+    return style
+  }
+
+  /// Before these choices were separate, Full Screen always showed the rain
+  /// and the open network. Keep the last view the user saw on upgrade.
+  private func migrateIndicatorVariants() {
+    let key = "vox_separate_indicator_variants"
+    guard !defaults.bool(forKey: key) else { return }
+    if defaults.string(forKey: indicatorSizeKey) == IndicatorSize.fullScreen.rawValue {
+      let selected = getAnimationStyle()
+      for style in [RecordingAnimationStyle.matrixRain, .emergenceNetwork] {
+        defaults.set(style.rawValue, forKey: "vox_variant_\(style.family.rawValue)")
+        if selected == style.family { saveAnimationStyle(style) }
+      }
+    }
+    defaults.set(true, forKey: key)
   }
 
   /// Returns `.tinyRobot` (Rover Buddy, the signature look) by default.
@@ -229,16 +274,43 @@ final class SettingsManager {
     if let data = try? JSONEncoder().encode(shortcut) { defaults.set(data, forKey: shortcutKey) }
   }
 
-  // MARK: - Recording indicator size
-
-  func saveIndicatorSize(_ size: IndicatorSize) {
-    defaults.set(size.rawValue, forKey: indicatorSizeKey)
+  func getSizeShortcut() -> Shortcut {
+    if let data = defaults.data(forKey: sizeShortcutKey),
+       let key = try? JSONDecoder().decode(Shortcut.self, from: data),
+       key.isUsableForSize, key != getShortcut() { return key }
+    return .toggleSize
   }
 
-  /// Returns `.medium` (the original Rover dimensions) by default.
+  func saveSizeShortcut(_ key: Shortcut) {
+    if let data = try? JSONEncoder().encode(key) { defaults.set(data, forKey: sizeShortcutKey) }
+  }
+
+  // MARK: - Recording indicator size
+
+  /// Aurora used to be full screen at every size. Its own preference lets
+  /// existing users keep their usual size when switching back to a figure.
+  private var sizeKey: String { getAnimationStyle() == .aurora ? auroraSizeKey : indicatorSizeKey }
+
+  func saveIndicatorSize(_ size: IndicatorSize) {
+    let previous = getIndicatorSize()
+    if size != .fullScreen {
+      defaults.set(size.rawValue, forKey: lastSizeKey)
+    } else if previous != .fullScreen {
+      defaults.set(previous.rawValue, forKey: lastSizeKey)
+    }
+    defaults.set(size.rawValue, forKey: sizeKey)
+  }
+
   func getIndicatorSize() -> IndicatorSize {
-    guard let raw = defaults.string(forKey: indicatorSizeKey) else { return .medium }
-    return IndicatorSize(rawValue: raw) ?? .medium
+    defaults.string(forKey: sizeKey).flatMap(IndicatorSize.init(rawValue:))
+      ?? (sizeKey == auroraSizeKey ? .fullScreen : .medium)
+  }
+
+  var nextIndicatorSize: IndicatorSize {
+    guard getIndicatorSize() == .fullScreen else { return .fullScreen }
+    let stored = defaults.string(forKey: lastSizeKey) ?? defaults.string(forKey: indicatorSizeKey)
+    guard let size = stored.flatMap(IndicatorSize.init(rawValue:)), size != .fullScreen else { return .medium }
+    return size
   }
 
   private func migrateLegacyAnimationStyleIfNeeded() {

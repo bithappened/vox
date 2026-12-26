@@ -43,6 +43,11 @@ final class AuroraView: NSView {
 
   // MARK: Public API
 
+  override func layout() {
+    super.layout()
+    if !bounds.isEmpty && bounds.size != builtSize { start(phase: phase) }
+  }
+
   func start(phase: IndicatorPhase) {
     reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     let firstBuild = lobes.isEmpty || builtSize != bounds.size
@@ -270,7 +275,10 @@ final class AuroraWindowController: NSObject, AmbientIndicator {
   private var screenObserver: NSObjectProtocol?
   private var phase = IndicatorPhase.listening
 
-  override init() {
+  private let windowLevel: NSWindow.Level
+
+  init(windowLevel: NSWindow.Level = .statusBar) {
+    self.windowLevel = windowLevel
     super.init()
     screenObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -341,7 +349,7 @@ final class AuroraWindowController: NSObject, AmbientIndicator {
       backing: .buffered, defer: false, screen: screen
     )
     panel.isFloatingPanel = true
-    panel.level = .statusBar
+    panel.level = windowLevel
     panel.backgroundColor = .clear
     panel.isOpaque = false
     panel.hasShadow = false
@@ -359,15 +367,17 @@ final class AuroraWindowController: NSObject, AmbientIndicator {
   }
 
   private func animate(panel: NSPanel, alpha: CGFloat, duration: TimeInterval, completion: (() -> Void)? = nil) {
-    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    if panel.displayIsAsleep || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
       panel.alphaValue = alpha
       completion?()
       return
     }
-    NSAnimationContext.runAnimationGroup({ ctx in
+    NSAnimationContext.runAnimationGroup { ctx in
       ctx.duration = duration
       ctx.timingFunction = CAMediaTimingFunction(name: alpha > panel.alphaValue ? .easeOut : .easeIn)
       panel.animator().alphaValue = alpha
-    }, completionHandler: completion)
+    }
+    // A sleeping display can delay AppKit's completion indefinitely.
+    if let completion { DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: completion) }
   }
 }

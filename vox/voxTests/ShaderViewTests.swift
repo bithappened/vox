@@ -58,7 +58,7 @@ final class ShaderViewTests: XCTestCase {
       var scene = Scene()
       var times: [TimeInterval] = []
       for frame in 0..<120 {
-        scene.advance(to: 100 + Double(frame) / 60, .init(level: 0.5, fillsDisplay: fillsDisplay))
+        scene.advance(to: 100 + Double(frame) / 60, .init(level: 0.5, showsField: style.showsField))
         let done = expectation(description: "frame")
         painter.draw(scene.uniforms(for: pixels), on: canvas, into: target) { buffer in
           times.append(buffer.gpuEndTime - buffer.gpuStartTime)
