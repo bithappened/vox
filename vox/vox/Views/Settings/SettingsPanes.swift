@@ -232,6 +232,17 @@ struct IndicatorPane: View {
 
   @ObservedObject var model: SettingsModel
 
+  private var styleDescription: String {
+    if model.size == .fullScreen {
+      switch model.style {
+      case .matrix: return "Green code fills the screen and falls faster as you speak."
+      case .emergence: return "Your voice travels through a network that stretches beyond the screen."
+      default: break
+      }
+    }
+    return model.style.menuDescription
+  }
+
   var body: some View {
     VStack(spacing: 14) {
       StyleStage(style: model.style, size: model.size)
@@ -244,9 +255,7 @@ struct IndicatorPane: View {
           }
         }
       }
-      Text(model.style.fillsDisplay(at: model.size)
-        ? "Green code fills the screen and falls faster as you speak."
-        : model.style.menuDescription)
+      Text(styleDescription)
         .font(.callout)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)

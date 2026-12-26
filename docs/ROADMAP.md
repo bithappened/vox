@@ -43,6 +43,7 @@ Sizes: **S** ≈ under an hour, **M** ≈ one focused session, **L** = phased ac
 | R23 | Transcribe the last recording again          | S    | —                   | *(user-directed, no spec)*                   | done   | 2026-12-25 — vox keeps the recording whose text came last, and only that one, because OpenAI can answer with a part of what was said. Session log: docs/updates/20261225-vox-2.md |
 | R24 | Matrix recording indicator | M | R20 | | done | 2026-12-26 — Speech lights up falling code inside a glass cube. Full Screen fills the active display with rain. |
 | R25 | Singularity recording indicator | M | R20 | | done | 2026-12-26 — Speech builds a network of light. When the text arrives, the loops fold into a point and reopen in gold. |
+| R26 | Emergence recording indicator | M | R20 | | done | 2026-12-26 — Distant points of light respond to the same syllable. Full Screen puts the viewer inside the network. |
 
 ## Recommended order
 

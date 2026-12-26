@@ -26,6 +26,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
   case mycelium = "mycelium"            // Mycelium — a block of forest floor
   case matrix = "matrix"               // Matrix — green code falling through glass
   case singularity = "singularity"     // Singularity — a network of light
+  case emergence = "emergence"           // Emergence — a field of connected lights
   case aurora = "aurora"                // Aurora — edge-lit polar light, no veil
 
   var id: String { rawValue }
@@ -35,8 +36,10 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
   var isAmbient: Bool { self == .aurora }
   var isCharacter: Bool { !isAmbient }
 
-  /// In Full Screen, Matrix drops the glass and draws code on the entire display.
-  func fillsDisplay(at size: IndicatorSize) -> Bool { self == .matrix && size == .fullScreen }
+  /// These scenes draw into the corners of the active display.
+  func fillsDisplay(at size: IndicatorSize) -> Bool {
+    size == .fullScreen && (self == .matrix || self == .emergence)
+  }
 
   var displayName: String {
     switch self {
@@ -50,6 +53,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .mycelium: return "Mycelium"
     case .matrix: return "Matrix"
     case .singularity: return "Singularity"
+    case .emergence: return "Emergence"
     case .aurora: return "Aurora"
     }
   }
@@ -76,6 +80,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
       return "Your voice lights up the falling code. Choose Full Screen to fill the display with rain."
     case .singularity:
       return "Your voice weaves a network of light. The strands meet as the text takes shape."
+    case .emergence: return "Thousands of points of light move together as you speak."
     case .aurora:
       return "Polar light along the edges of your screen. It never covers your work."
     }
@@ -94,6 +99,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .mycelium: return "point.3.connected.trianglepath.dotted"
     case .matrix: return "textformat.123"
     case .singularity: return "atom"
+    case .emergence: return "sparkles"
     case .aurora: return "water.waves"
     }
   }
@@ -111,6 +117,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .mycelium: return MyceliumScene.self
     case .matrix: return MatrixScene.self
     case .singularity: return SingularityScene.self
+    case .emergence: return EmergenceScene.self
     case .aurora: return nil
     }
   }
@@ -142,6 +149,7 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
     case .mycelium: return Color(red: 0.42, green: 0.88, blue: 0.86)
     case .matrix: return Color(red: 0.22, green: 1.0, blue: 0.51)
     case .singularity: return Color(red: 0.58, green: 0.76, blue: 1.0)
+    case .emergence: return Color(red: 1, green: 0.83, blue: 0.52)
     case .aurora: return Color(red: 0.36, green: 0.93, blue: 0.71)
     }
   }
