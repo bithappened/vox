@@ -79,12 +79,7 @@ format:
 	fi
 
 lint:
-	@echo "Linting Swift code..."
-	@if command -v swiftlint >/dev/null 2>&1; then \
-		swiftlint vox/; \
-	else \
-		echo "swiftlint not installed. Install with: brew install swiftlint"; \
-	fi
+	@swiftlint lint --strict --quiet vox/
 
 test:
 	@echo "Running unit tests..."

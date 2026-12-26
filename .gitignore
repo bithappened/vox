@@ -1,17 +1,26 @@
-# Simple but robust set of patterns for a Swift project
-
-.build
-# Built app bundle (produced by `make build-app`)
+# SwiftPM and local builds
+.build/
+.swiftpm/
 vox.app/
+DerivedData/
+*.xcresult/
+xcuserdata/
+
+# Local settings and tools
 .DS_Store
-.idea
-.vscode
-.swiftpm
+.idea/
+.vscode/
 .swiftformat
 .swiftlint
 .env
-
+.env.*
+!.env.example
+.venv/
 scratchpad/
 
-# Python virtual environment
-.venv/
+# Keep local dictation data out of source control.
+*.aac
+*.m4a
+*.wav
+entries.json
+vox.log

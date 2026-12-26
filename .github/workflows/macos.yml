@@ -1,0 +1,23 @@
+name: macOS
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install SwiftLint if missing
+        run: command -v swiftlint || brew install swiftlint
+      - name: Lint, build and test
+        run: make all
+      - name: Build and verify the app bundle
+        run: make build-app
+        env:
+          VOX_SIGN_IDENTITY: "-"
