@@ -1,10 +1,16 @@
 // swift-format-ignore-file
 // swiftlint:disable identifier_name
 // The Constellation's sky as data: real star charts, the onset gate, and
-// the session model. Pure logic — unit-tested; the art lives in
-// Constellation.swift.
+// the session model. Pure logic — unit-tested; ConstellationScene.swift turns
+// it into light.
 
 import Foundation
+
+/// How loud it was at a moment.
+struct AudioSample: Equatable {
+  let level: Float
+  let time: TimeInterval
+}
 
 struct SeededRNG: RandomNumberGenerator {
   private var state: UInt64
@@ -137,6 +143,28 @@ struct OnsetGate {
 
 // MARK: Session model
 
+/// Charts deal like a deck — every figure appears before any repeats.
+final class FigureDeck {
+  static let shared = FigureDeck()
+
+  private var cards: [Int] = []
+  private var last: Int?
+  private let lock = NSLock()
+
+  func deal(using rng: inout SeededRNG) -> StarChart {
+    lock.lock()
+    defer { lock.unlock() }
+    if cards.isEmpty {
+      cards = Array(ConstellationCatalog.charts.indices).shuffled(using: &rng)
+      // Never deal the figure just drawn as the first of a new deck.
+      if cards.last == last { cards.swapAt(0, cards.count - 1) }
+    }
+    let card = cards.removeLast()
+    last = card
+    return ConstellationCatalog.charts[card]
+  }
+}
+
 /// Tonight's sky. Chart positions are unit-space so any view size or
 /// indicator scale renders the same figure.
 final class ConstellationField {
@@ -158,9 +186,10 @@ final class ConstellationField {
   private var gate = OnsetGate()
   private var lastSampleTime: TimeInterval = -1
 
-  /// Charts deal like a deck — every figure appears before any repeats.
-  private var deck: [Int] = []
-  private var deckPos = 0
+  /// Deals the figures. Every field of the app draws from the same one.
+  private let deck: FigureDeck
+
+  init(deck: FigureDeck = .shared) { self.deck = deck }
 
   struct Ingest {
     var ignited: [Int] = []        // chart indices, in kindle order
@@ -168,20 +197,12 @@ final class ConstellationField {
     var meteors = 0                // onsets after the figure completed
   }
 
-  /// A fresh sky for a fresh recording; the deck deals the next figure.
-  func beginSession() {
-    rng = SeededRNG(seed: UInt64(Date().timeIntervalSince1970 * 1000))
-    if deckPos >= deck.count {
-      deck = Array(ConstellationCatalog.charts.indices).shuffled(using: &rng)
-      // Never deal the figure just drawn as the first of a new deck.
-      if let last = deck.first, deck.count > 1,
-         ConstellationCatalog.charts[last].name == chart.name, litCount > 0 {
-        deck.swapAt(0, 1)
-      }
-      deckPos = 0
-    }
-    chart = ConstellationCatalog.charts[deck[deckPos]]
-    deckPos += 1
+  /// A fresh sky for a fresh recording; the deck deals the next figure. `seed`
+  /// pins the chance for tests, live sessions draw from the clock.
+  func beginSession(seed: UInt64? = nil) {
+    var rng = SeededRNG(seed: seed ?? UInt64(Date().timeIntervalSince1970 * 1000))
+    chart = deck.deal(using: &rng)
+    self.rng = rng
     litCount = 0
     links = []
     figureComplete = false

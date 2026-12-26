@@ -1,40 +1,56 @@
 # CLAUDE.md
 
-vox is a macOS menu-bar voice-capture + transcription app: Swift / SwiftUI / AppKit, a plain SwiftPM executable (no third-party dependencies), macOS 13+. Press ⌘⇧R (tap to toggle, hold to talk) → record → OpenAI transcription → clipboard. Seven recording visualizations: six characters — **Rover Buddy** (hand-rendered robot), **Black Hole** (accretion disk that feeds on your voice), **VU Deck** (analog needle with real spring ballistics), **Constellation** (your words kindle a real star chart — Orion, Lyra, the Dipper… — dealt fresh each recording), **Fireflies** (ink-bodied motes that gather to listen), **Mycelium** (a living web of light that grows from a heart node with every phrase) — plus ambient **Aurora** (polar light along the screen edges; it replaced the retired full-screen Foxfire).
+vox is a dictation app for the macOS menu bar: Swift, AppKit with SwiftUI views, Metal, SwiftPM, macOS 13+, no dependencies. Press ⌘⇧R → record → OpenAI transcribes → clipboard, or typed at the cursor if the user turned that on. Nine **styles** show that vox is recording: eight figures in a floating window, and Aurora, light along the edges of the screen.
 
-## Where to start
+## Where to look
 
-- `docs/VISION.md` — product direction. Thesis: "the voice layer for your Mac, with a soul."
-- `docs/ROADMAP.md` — sequenced work items with live statuses. **Feature work starts here.** Pick an item, read its spec in `docs/specs/`, and keep the status table updated when you finish.
-- Skills: `vox-build-verify` (how to build/run/QA changes), `vox-new-indicator-style` (recipe for adding a visualization style). Commands: `/pickup` (orient), `/next-task` (work the roadmap).
+| For | Read |
+|-----|------|
+| What a file does and how a dictation runs | `docs/ARCHITECTURE.md`, before you change code |
+| What is done and what is next | `docs/ROADMAP.md`. **Feature work starts here**: pick an item, read its spec in `docs/specs/` |
+| Where the product is going | `docs/VISION.md` |
+| Tests that need a screen or a microphone | `docs/TESTING.md` |
+| Why something is the way it is | `docs/updates/`, one log per session |
+| How to check a change, how to add a style | skills `vox-build-verify` and `vox-new-indicator-style` |
+
+`/pickup` reports where the project stands. `/next-task` works on the roadmap.
 
 ## Commands
 
-- `make build` — debug build. `make rerun` — kill running vox, build, relaunch (use this after changes).
-- `make check` — the enforced SwiftLint gate; must pass before finishing any change. One pre-existing warning is expected (AppDelegate type-body length — a deliberate ratchet signal; see the comment in `.swiftlint.yml`). Add zero new violations.
-- swift-format is **advisory**: `make format-check` to consult it, but never run blanket `make format` — the animation files carry `// swift-format-ignore-file` on purpose and the repo's continuation style predates the tool. Match surrounding style by eye.
-- `make test` — runs the full XCTest suite from the CLI and must pass (fast — well under a minute including the build). A historical Swift 6.3 module-resolution bug used to break CLI test runs; verified working as of 2026-07-06 — if that exact XCTest module error reappears after a toolchain update, it's the toolchain, not your change (fall back to Xcode via `Package.swift`).
-- `make build-app` / `make install` — release bundle via `scripts/build-app.sh`.
-- `pkill -x vox` — stop the app. `pbpaste` — inspect the clipboard after a transcription.
+- `make rerun` — quit vox, build, run from source.
+- `make check` — SwiftLint. Must be clean, without warnings.
+- `make test` — about a minute, must pass.
+- `make install` — build, sign, replace `~/Applications/vox.app`, open it.
+- Never run `make format` over everything. The line breaks predate the tool; match the surrounding style.
 
-## Architecture (all under `vox/vox/`)
+## Working here
 
-- `voxApp.swift` — `@main` shell; everything lives in `AppDelegate`.
-- `AppDelegate.swift` — status item + menu (rebuilt on every open; construction in `AppDelegate+Menu.swift`), the record→transcribe→clipboard flow, and routing to either `StatusWindow` (floating characters / pill) or `AuroraWindow` (full-screen edge overlay) based on whether the selected style `isAmbient`. Carbon global hotkeys live in `AppDelegate+Hotkeys.swift` (⌘⇧R tap-toggle / hold-to-talk decided by `HotkeyGestureArbiter`; Esc/Enter registered only while recording).
-- `Services/` — `AudioRecorder` (AVAudioRecorder, 48 kHz mono AAC, ~20 Hz normalized level callback), `TranscriptionService` (OpenAI multipart POST), `TranscriptionHistory` (UserDefaults, 50-entry cap), `SettingsManager` (UserDefaults + Keychain via injectable `CredentialStore`), `Logger` (`debugLog`, no-op in release).
-- `Views/` — `StatusWindow` (floating NSPanel + `StatusViewModel`; pill layout for ambient styles, floating character + caption chip for Rover/Black Hole), `AuroraWindow` (borderless full-screen edge overlay; pure Core Animation — idle drift/breathing are repeating CAAnimations on the render server, voice/phase retarget the model via short `CATransaction`s, **no per-frame CPU**), `SettingsWindow`, `HistoryWindow`.
-- `Views/Animations/` — `IndicatorCore` (styles, sizes, phases, factory), `RoverBuddy` + `BlackHole` + `VUMeter` (Canvas characters; `VUNeedleMath` is a pure stateless spring), `Constellation` + `Fireflies` + `Mycelium` (CA-layer characters via `NSViewRepresentable`; `ConstellationCharts.swift` holds the real star-chart catalog + session `ConstellationField` that keeps the sky alive across phase swaps, `MyceliumField.swift` the onset-grown network model — both pure logic, unit-tested — and `MyceliumArt.swift` its palette + sprite builders), `Aurora` (pure choreography tables), `AuroraMiniIndicator` (compact pill variant). `IndicatorSize.scale(for:)` is style-aware: the Full Screen tier sizes the active character to the display, and `StatusWindow` then centers it and goes click-through (`ignoresMouseEvents`) so a screen-filling character never blocks the Mac. Craft rules: paint (normal blend) first so styles read over light desktops, additive glow second; no per-frame blur stacks; CA-layer styles must survive the per-phase view swap seamlessly (repeating animations anchor to a shared media-time epoch, session state lives outside the view, presentation values freeze before retargeting — see the `vox-new-indicator-style` skill); `RenderQATests` snapshots every style/phase over light+dark (`VOX_RENDER_QA_DIR=… swift test --filter RenderQATests`).
+- **The user dictates with the installed vox all day.** `make install` and `make rerun` quit it. First read the last line of `~/Library/Logs/vox/vox.log`: it has to contain `ended` or `launch`, or somebody is talking right now.
+- **The repo is public.** Never commit a key, a recording, a dictated text, or the photos that Totti was modelled on.
+- Commit or push only when the user asks.
+- **Look at what you draw.** Render a figure on a white and a dark page, compare it with the version before, and judge the pictures before you call it done.
+- Totti and Toon Totti share `FurTools`, `FurGrowth`, `FurShader`, `FurRenderer` and `ShihTzuScene`. After a change there, look at both.
+- A test that fails now and then is a bug, in vox or in the test. Find out which before you go on.
 
 ## Hard rules
 
-1. **Persisted raw values are forever.** The retired ambient values `"voice_wave"` (Voice Wave → Foxfire) and `"edge_aura"` map to `.aurora` in `SettingsManager.getAnimationStyle()`; current raw values are `"tiny_robot"`, `"black_hole"`, `"vu_meter"`, `"constellation"`, `"fireflies"`, `"mycelium"`, `"aurora"`. Settings keys are `vox_*`. Never rename or reuse a stored raw value — retire it and add a migration in `SettingsManager` following the existing patterns.
-2. **Two Info.plists.** `vox/vox/Info.plist` (source tree) and the heredoc inside `scripts/build-app.sh` (what actually ships in vox.app). Any plist change must land in both.
-3. **The core flow requires no accessibility permission** (Carbon hotkeys are permission-free — it's a selling point in the README). Features that need AX (paste-at-cursor etc.) must be opt-in and degrade gracefully to clipboard-only.
-4. **Secrets live in the Keychain** (`CredentialStore`). Never in UserDefaults, never logged.
-5. **Respect Reduce Motion** in every animation (characters read `@Environment(\.accessibilityReduceMotion)`; `AuroraView` reads `NSWorkspace` at `start` and skips its idle drift/breathing, keeping only slow level fades). Every indicator view gets an `.accessibilityLabel`.
-6. **Style**: 2-space indent, `make format` formats, `.swiftlint.yml` is authoritative (function bodies ≤ 80 lines warn). Comments explain *why* and constraints, never what the next line does — match the existing voice.
-7. **Tests** (`vox/voxTests/`) use isolated UserDefaults suites and `InMemoryCredentialStore`; they must never touch real settings. Add tests for pure logic (engines, multipart body, settings migrations) — UI polish doesn't need them.
+1. **Persisted raw values are forever.** The retired ambient values `"voice_wave"` (Voice Wave → Foxfire) and `"edge_aura"` map to `.aurora` in `SettingsManager.getAnimationStyle()`; current raw values are `"shih_tzu"`, `"toon_totti"`, `"tiny_robot"`, `"black_hole"`, `"vu_meter"`, `"constellation"`, `"fireflies"`, `"mycelium"`, `"aurora"`. Settings keys are `vox_*`. `"vox_transcription_model"` is retired. Never rename or reuse a stored raw value: retire it and add a migration in `SettingsManager`.
+2. **Two Info.plists.** `vox/vox/Info.plist` (source tree) and the heredoc inside `scripts/build-app.sh` (what ships in vox.app). Any change must land in both.
+3. **The core flow requires no accessibility permission.** Features that need it must be opt-in and fall back to the clipboard.
+4. **Secrets live in the Keychain** (`CredentialStore`). Never in UserDefaults, never logged. The repo is public: no real key in a test, ever.
+5. **Respect Reduce Motion** in every animation: calmer, not frozen. Every indicator view has an `.accessibilityLabel` for each phase.
+6. **Style**: 2-space indent, `.swiftlint.yml` is authoritative. Comments explain *why* and constraints, never what the next line does, and a reader who doesn't know the file must understand them.
+7. **Tests** use isolated UserDefaults suites, temp folders and `InMemoryCredentialStore` (`Sandbox` in `TestSupport.swift`). They must never touch real settings, the real Keychain or the real history.
+8. **Speech is never lost.** A recording is deleted only when its text and that of a later one are saved in the history, when the user cancelled it, or when it is empty. Every other ending keeps the file and says so.
+9. **While vox holds the Esc key, something is on screen.** Both promises are checked with random sequences of events in `DictationPresenterTests`.
 
-## Verifying changes
+## Traps
 
-Use the `vox-build-verify` skill. Short version: `make check && make rerun`, then exercise the real flow (⌘⇧R → speak → Enter → `pbpaste`). Full transcription needs an OpenAI key in Settings; without one, verify the error path instead. When touching indicator/status code, test **both** animation styles, including switching styles mid-recording (the menu supports it live). `AppDelegate.debugMode = true` dumps recordings to `~/vox_debug_audio` with verbose logs.
+- **A window without height is on no screen.** `MTKView` then takes the scale 0, and macOS shows nothing although every frame is drawn. `ShaderView.matchScale()` is there for that. Offscreen tests can't see this mistake; `testEveryDictationShowsItsFigure` can.
+- **Foundation ends the process** when a task is started on an invalidated `URLSession`. `ServiceState.dropSession()` therefore waits ten seconds before it invalidates one.
+- **ScreenCaptureKit**: never run two captures at the same time. Four at once jammed the capture service of the whole Mac for two minutes.
+- **SwiftUI's `View` is on the main actor**, its static constants included. What a background queue reads needs `nonisolated`.
+
+## Done means
+
+`make check` and `make test` pass without warnings, the real flow works (⌘⇧R → speak → Return → `pbpaste`), and the documents still tell the truth: `docs/ROADMAP.md` for the status, `docs/ARCHITECTURE.md` for new or moved files, `README.md` for what a user can see. Say which checks you could not do.

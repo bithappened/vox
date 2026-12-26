@@ -1,49 +1,54 @@
 ---
 name: vox-build-verify
-description: Build, lint, run, and manually verify vox after code changes — the project's verify workflow. Use after any change to vox source, before declaring work done or committing.
+description: Build, lint, run, and check vox after code changes — the project's verify workflow. Use after any change to vox source, before declaring work done or committing.
 ---
 
 # Verify a vox change
 
-## 1. Static checks
+## 1. Static checks and tests
 
 ```bash
-make check    # SwiftLint — the enforced gate, must pass
-make build    # debug build — must pass
+make check    # SwiftLint, must be clean
+make test     # about a minute, must pass
 ```
 
-Expected baseline: **exactly one** pre-existing warning (AppDelegate type-body length — a deliberate ratchet signal; see `.swiftlint.yml`). Your change must add zero new violations; don't "fix" pre-existing findings outside your item's scope. Targeted `// swiftlint:disable:next <rule>` only where existing code already uses that pattern.
+The baseline is zero warnings from the compiler and from SwiftLint. swift-format is advisory (`make format-check`). Never run `make format` over everything, because it would rewrite hand-formatted code.
 
-swift-format is **advisory** (`make format-check`): the animation files opt out via `// swift-format-ignore-file`, and remaining findings in other files are known style disagreements. Never run blanket `make format` — it would churn hand-crafted code. Match surrounding style by eye.
+Write a test for every bug you fix, and see it fail without the fix. The parts with logic all take their surroundings from outside, so tests can replace them:
 
-## 2. Tests
+| Part | Stand-ins in the tests |
+|------|------------------------|
+| `DictationFlow` | `FakeMic`, `FakeTranscriber` |
+| `DictationPresenter` | fake windows and icon in `DictationPresenterTests` |
+| `AudioRecorder` | a `SoundFileWriting` that breaks on demand |
+| `TranscriptionService` | `StubServer`, which answers what the test says |
+| Settings, history, recordings, log | `Sandbox`: a temp folder and its own UserDefaults suite |
 
-`make test` (`swift test`) runs the full XCTest suite and **must pass** (fast — the suite itself is sub-second). A historical Swift 6.3 module-resolution bug used to break CLI runs — verified fixed as of 2026-07-06; if that exact XCTest module error reappears after a toolchain update, it's the toolchain, not your change (fall back to Xcode via `Package.swift`). Add tests for any new pure logic (stores, parsing, engines) following the isolated-suite pattern in `vox/voxTests/`.
-
-## 3. Run it for real
+## 2. Run it for real
 
 ```bash
-make rerun    # kills any running vox, rebuilds, relaunches
+make rerun    # quits vox, builds, runs from source
 ```
 
-The app appears as a mic icon in the menu bar (no Dock icon — it's an accessory app). First run on a fresh build path prompts for microphone permission.
+1. ⌘⇧R → the figure appears at once, wakes up when the mic is live, and moves with your voice.
+2. Speak a sentence → Return → "Transcribing" → "Copied" → `pbpaste` prints your words → the menu shows them under Recent.
+3. ⌘⇧R → Esc → everything disappears. After three seconds or more of recording, the menu offers to undo it.
+4. `tail ~/Library/Logs/vox/vox.log` shows the dictation: `mic-live`, `recorded`, one `request` per attempt with its result, `ended`.
 
-Core QA loop:
-1. ⌘⇧R → indicator appears (floating character, or Aurora edge-light depending on style) and visibly reacts to your voice.
-2. Speak a sentence → Enter → "Transcribing…" → "Copied" → `pbpaste` prints your words → menu shows it under Recent.
-3. ⌘⇧R → Esc → recording cancels, indicator disappears, nothing lands in history.
+Without an OpenAI key, check the error path instead: vox says "Add your OpenAI key in Settings" and keeps the recording. Say in your report which steps you could not do.
 
-No OpenAI API key configured? The full flow can't run — verify the error path instead (⌘⇧R should surface "Please configure API key in Settings") and say so in your report rather than skipping verification silently.
+## 3. Depending on what you touched
 
-## 4. Situational checks
+- **Recording, upload, retry:** `VOX_SEEDS=100-160 swift test --filter testWhateverHappens`, a few ranges at once. `VOX_MIC_TEST=1 swift test --filter MicrophoneTests` for the real microphone.
+- **A figure or its window:** `VOX_SHOW_DIR=/tmp/show swift test --filter testEveryDictationShowsItsFigure` runs dictations on screen and fails if a figure isn't there. Then `VOX_RENDER_QA_DIR` for storyboards on light and dark, and look at them. Check Reduce Motion, and Full Screen.
+- **Settings, Welcome, History:** `VOX_ON_SCREEN_DIR=/tmp/pages swift test --filter testShowSettings`, and look at the pictures.
+- **Changing the style while recording:** the menu allows it at any moment, between figures and Aurora in both directions.
+- **An Info.plist or the bundle:** `make build-app`, then compare the heredoc in `scripts/build-app.sh` with `vox/vox/Info.plist`.
 
-- **Touched indicators / status / recording flow?** Test **both** animation styles (menu → Animation Style), including switching styles *mid-recording* — `AppDelegate.setAnimationStyle` swaps live and is easy to break.
-- **Touched animations?** Spot-check Reduce Motion (System Settings → Accessibility → Display → Reduce motion).
-- **Touched windows/panels?** Check multi-Space behavior (indicators use `.canJoinAllSpaces`) and both light/dark appearance.
-- **Touched plists or the bundle?** `make build-app` and confirm `scripts/build-app.sh`'s heredoc plist matches `vox/vox/Info.plist` — they are two separate files that must stay in sync.
+The windows of these tests stay behind the wallpaper. Run only one test that takes pictures at a time.
 
-## 5. Debugging aids
+## 4. When something is wrong
 
-- `AppDelegate.debugMode = true` → verbose `debugLog` + every recording copied to `~/vox_debug_audio/` (revert before finishing).
-- `pkill -x vox` to stop the app when done.
-- Logs: `debugLog` is a no-op in release; debug builds emit via os_log (subsystem `so.kubo.vox`) — watch live with `log stream --predicate 'subsystem == "so.kubo.vox"' --level debug` (they do NOT appear in plain stdout, and `log show` misses debug-level lines).
+- `~/Library/Logs/vox/vox.log` has times, sizes and error codes of every step.
+- Debug builds also write to the system log: `/usr/bin/log stream --predicate 'subsystem == "so.kubo.vox"' --level debug`.
+- `pkill -x vox` quits vox. It saves a recording in progress first.

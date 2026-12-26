@@ -1,3 +1,4 @@
+import AVFoundation
 import Cocoa
 
 // MARK: - Menu construction
@@ -14,186 +15,171 @@ private let relativeAgeFormatter: RelativeDateTimeFormatter = {
 extension AppDelegate {
 
   func setupMenuBar() {
-    statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    if let button = statusItem?.button {
-      button.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "vox")
-    }
-    rebuildMenu()
-  }
-
-  func rebuildMenu() {
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    item.button?.image = StatusItemIcon.image(for: .idle, levels: [], tick: 0)
+    item.button?.toolTip = "vox"
     let menu = NSMenu()
     menu.delegate = self
+    item.menu = menu
+    statusItem = item
+  }
 
+  /// Fills the menu again. It is always the same NSMenu: swapping in a new one as
+  /// it opens shows the old one, with the state of the time before.
+  private func fill(_ menu: NSMenu) {
+    menu.removeAllItems()
     addFlowItems(to: menu)
-
     menu.addItem(.separator())
-
-    let recentEntries = TranscriptionHistory.shared.getEntries().prefix(5)
-    if !recentEntries.isEmpty {
-      menu.addItem(makeSectionHeader("Recent"))
-
-      for entry in recentEntries {
-        let item = NSMenuItem(
-          title: truncateText(entry.text, maxLength: 44),
-          action: #selector(copyRecentTranscription(_:)),
-          keyEquivalent: ""
-        )
-        item.representedObject = entry.text
-        item.toolTip = entry.text
-        item.image = NSImage(systemSymbolName: "text.quote", accessibilityDescription: nil)
-        menu.addItem(item)
-      }
-      menu.addItem(.separator())
-    }
-
-    let historyItem = NSMenuItem(title: "History…", action: #selector(openHistory), keyEquivalent: "h")
-    historyItem.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
-    menu.addItem(historyItem)
+    addRecentItems(to: menu)
+    menu.addItem(makeItem("History…", #selector(openHistory), key: "h", symbol: "clock.arrow.circlepath"))
     menu.addItem(.separator())
+    menu.addItem(makeIndicatorItem())
+    menu.addItem(makeItem("Settings…", #selector(openSettings), key: ",", symbol: "gearshape"))
+    menu.addItem(.separator())
+    menu.addItem(makeItem("About vox", #selector(showAbout), symbol: "info.circle"))
+    menu.addItem(makeItem("Quit vox", #selector(quitApp), key: "q", symbol: "power"))
+  }
 
-    let positionMenu = NSMenu()
-    for position in StatusWindowPosition.allCases {
-      let item = NSMenuItem(
-        title: position.displayName,
-        action: #selector(setPosition(_:)),
-        keyEquivalent: ""
-      )
-      item.representedObject = position
-      if position == SettingsManager.shared.getPosition() { item.state = .on }
-      item.image = NSImage(systemSymbolName: "rectangle.inset.filled", accessibilityDescription: nil)
-      positionMenu.addItem(item)
+  // MARK: - Dictation
+
+  /// The top section follows the dictation: ready, recording or transcribing.
+  /// Recordings that still need a transcript are offered in every state but the
+  /// recording one.
+  private func addFlowItems(to menu: NSMenu) {
+    if flow.isRecording {
+      menu.addItem(makeItem("Stop and Transcribe", #selector(stopRecording), key: "\r", symbol: "stop.circle.fill"))
+      menu.addItem(makeItem("Cancel Recording", #selector(cancelRecording), key: "\u{1B}", symbol: "xmark.circle"))
+      return
     }
-    let positionItem = NSMenuItem(title: "Status Position", action: nil, keyEquivalent: "")
-    positionItem.image = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: nil)
-    positionItem.submenu = positionMenu
-    menu.addItem(positionItem)
 
-    let modelMenu = NSMenu()
-    for model in TranscriptionModel.allCases {
-      let item = NSMenuItem(
-        title: model.displayName,
-        action: #selector(setTranscriptionModel(_:)),
-        keyEquivalent: ""
-      )
-      item.representedObject = model
-      item.toolTip = model.description
-      if model == SettingsManager.shared.getTranscriptionModel() { item.state = .on }
-      item.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
-      modelMenu.addItem(item)
+    let start = makeItem("Start Recording", #selector(startRecording), symbol: "mic.circle.fill")
+    if let equivalent = SettingsManager.shared.getShortcut().menuEquivalent {
+      start.keyEquivalent = equivalent.key
+      start.keyEquivalentModifierMask = equivalent.modifiers
     }
-    let modelItem = NSMenuItem(title: "Transcription Model", action: nil, keyEquivalent: "")
-    modelItem.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
-    modelItem.submenu = modelMenu
-    menu.addItem(modelItem)
+    if let mic = AVCaptureDevice.default(for: .audio)?.localizedName {
+      start.toolTip = "Records from \(mic)"
+    }
+    menu.addItem(start)
 
-    let animationMenu = NSMenu()
-    animationMenu.addItem(makeSectionHeader("Style"))
+    if flow.isTranscribing {
+      menu.addItem(makeItem(
+        "Cancel Transcription", #selector(cancelTranscription), key: "\u{1B}", symbol: "xmark.circle"))
+    }
+    if let cancelled = recordings.discarded {
+      menu.addItem(makeItem(
+        "Undo Cancel (\(length(of: cancelled)))", #selector(undoCancel), symbol: "arrow.uturn.backward.circle"))
+    }
+    addSavedRecordings(to: menu)
+    if let last = recordings.last {
+      let item = makeItem(
+        "Transcribe Again (\(describe(last)))", #selector(transcribeLastAgain), symbol: "arrow.2.circlepath")
+      item.toolTip = "Sends your last recording once more, in case its text is wrong or incomplete. "
+        + "vox keeps it until your next one."
+      menu.addItem(item)
+    }
+  }
+
+  /// Recordings without a transcript. One gets its own item, more get a submenu.
+  private func addSavedRecordings(to menu: NSMenu) {
+    let saved = recordings.all()
+    guard let newest = saved.first else { return }
+    guard saved.count > 1 else {
+      let item = makeItem(
+        "Retry Recording (\(describe(newest)))", #selector(retryRecording(_:)), symbol: "arrow.clockwise.circle")
+      item.representedObject = newest
+      item.toolTip = newest.reason
+      menu.addItem(item)
+      return
+    }
+    let list = NSMenu()
+    for recording in saved.prefix(20) {
+      let item = makeItem(describe(recording), #selector(retryRecording(_:)), symbol: "arrow.clockwise")
+      item.representedObject = recording
+      item.toolTip = recording.reason
+      list.addItem(item)
+    }
+    list.addItem(.separator())
+    list.addItem(makeItem("Show in Finder", #selector(showSavedRecordings), symbol: "folder"))
+    let item = NSMenuItem(title: "Retry a Recording (\(saved.count))", action: nil, keyEquivalent: "")
+    item.image = NSImage(systemSymbolName: "arrow.clockwise.circle", accessibilityDescription: nil)
+    item.submenu = list
+    menu.addItem(item)
+  }
+
+  private func describe(_ recording: PendingRecording) -> String {
+    let age = relativeAgeFormatter.localizedString(for: recording.recordedAt, relativeTo: Date())
+    return "\(length(of: recording)), \(age)"
+  }
+
+  private func length(of recording: PendingRecording) -> String {
+    let seconds = Int((recording.duration ?? 0).rounded())
+    return String(format: "%d:%02d", seconds / 60, seconds % 60)
+  }
+
+  private func addRecentItems(to menu: NSMenu) {
+    let recent = TranscriptionHistory.shared.getEntries().prefix(5)
+    guard !recent.isEmpty else { return }
+    menu.addItem(makeSectionHeader("Recent"))
+    for entry in recent {
+      let item = makeItem(
+        DictationPresenter.preview(of: entry.text, limit: 44), #selector(copyRecentTranscription(_:)), symbol: "text.quote")
+      item.representedObject = entry.text
+      item.toolTip = entry.text
+      menu.addItem(item)
+    }
+    menu.addItem(.separator())
+  }
+
+  // MARK: - Indicator
+
+  private func makeIndicatorItem() -> NSMenuItem {
+    let settings = SettingsManager.shared
+    let menu = NSMenu()
+    menu.addItem(makeSectionHeader("Style"))
     for style in RecordingAnimationStyle.allCases {
-      let item = NSMenuItem(
-        title: style.displayName,
-        action: #selector(setAnimationStyle(_:)),
-        keyEquivalent: ""
-      )
+      let item = makeItem(style.displayName, #selector(setAnimationStyle(_:)), symbol: style.symbolName)
       item.representedObject = style
       item.toolTip = style.menuDescription
-      item.image = imageForAnimationStyle(style)
-      if style == SettingsManager.shared.getAnimationStyle() { item.state = .on }
-      animationMenu.addItem(item)
+      item.state = style == settings.getAnimationStyle() ? .on : .off
+      menu.addItem(item)
     }
-    // Size only affects character styles (Rover, Black Hole), so it lives
-    // here as a nested section that appears only while one of them is active.
-    if SettingsManager.shared.getAnimationStyle().isCharacter {
-      animationMenu.addItem(makeSectionHeader("Indicator Size"))
+    // Size and place only matter to the floating characters.
+    if settings.getAnimationStyle().isCharacter {
+      menu.addItem(makeSectionHeader("Size"))
       for size in IndicatorSize.allCases {
-        let item = NSMenuItem(
-          title: size.displayName,
-          action: #selector(setIndicatorSize(_:)),
-          keyEquivalent: ""
-        )
+        let item = makeItem(size.displayName, #selector(setIndicatorSize(_:)))
         item.representedObject = size
-        if size == SettingsManager.shared.getIndicatorSize() { item.state = .on }
-        animationMenu.addItem(item)
+        item.state = size == settings.getIndicatorSize() ? .on : .off
+        menu.addItem(item)
+      }
+      if settings.getIndicatorSize() != .fullScreen {
+        menu.addItem(makeSectionHeader("Position"))
+        for position in StatusWindowPosition.allCases {
+          let item = makeItem(position.displayName, #selector(setPosition(_:)))
+          item.representedObject = position
+          item.state = position == settings.getPosition() ? .on : .off
+          menu.addItem(item)
+        }
       }
     }
-    let animationItem = NSMenuItem(title: "Animation Style", action: nil, keyEquivalent: "")
-    animationItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
-    animationItem.submenu = animationMenu
-    menu.addItem(animationItem)
-
-    let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-    settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
-    menu.addItem(settingsItem)
-
-    menu.addItem(.separator())
-
-    let aboutItem = NSMenuItem(title: "About vox", action: #selector(showAbout), keyEquivalent: "")
-    aboutItem.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
-    menu.addItem(aboutItem)
-
-    let quitItem = NSMenuItem(title: "Quit vox", action: #selector(quitApp), keyEquivalent: "q")
-    quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
-    menu.addItem(quitItem)
-
-    statusItem?.menu = menu
+    let item = NSMenuItem(title: "Indicator", action: nil, keyEquivalent: "")
+    item.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+    item.submenu = menu
+    return item
   }
 
-  /// The menu's top section tracks the capture flow: recording, transcribing,
-  /// or ready — with a retry offer when a failed recording was kept.
-  private func addFlowItems(to menu: NSMenu) {
-    if audioRecorder.isRecording {
-      let recordingItem = NSMenuItem(title: "● Recording…", action: nil, keyEquivalent: "")
-      recordingItem.image = NSImage(systemSymbolName: "record.circle.fill", accessibilityDescription: nil)
-      recordingItem.isEnabled = false
-      menu.addItem(recordingItem)
+  // MARK: - Building blocks
 
-      let cancelItem = NSMenuItem(
-        title: "Cancel Recording",
-        action: #selector(cancelRecording),
-        keyEquivalent: "\u{1B}"
-      )
-      cancelItem.keyEquivalentModifierMask = []
-      cancelItem.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
-      menu.addItem(cancelItem)
-    } else if isTranscribing {
-      let transcribingItem = NSMenuItem(title: "● Transcribing…", action: nil, keyEquivalent: "")
-      transcribingItem.image = NSImage(systemSymbolName: "waveform.circle.fill", accessibilityDescription: nil)
-      transcribingItem.isEnabled = false
-      menu.addItem(transcribingItem)
-
-      let cancelItem = NSMenuItem(
-        title: "Cancel Transcription",
-        action: #selector(cancelTranscriptionAction),
-        keyEquivalent: "\u{1B}"
-      )
-      cancelItem.keyEquivalentModifierMask = []
-      cancelItem.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
-      menu.addItem(cancelItem)
-    } else {
-      let recordingItem = NSMenuItem(
-        title: "Start Recording",
-        action: #selector(toggleRecording),
-        keyEquivalent: "r"
-      )
-      recordingItem.keyEquivalentModifierMask = [.command, .shift]
-      recordingItem.image = NSImage(systemSymbolName: "mic.circle.fill", accessibilityDescription: nil)
-      menu.addItem(recordingItem)
-
-      addRetryItem(to: menu)
-    }
-  }
-
-  /// Offers a retry when a recording survived a failed or cancelled transcription.
-  private func addRetryItem(to menu: NSMenu) {
-    guard let pending = PendingRecordingStore.shared.current() else { return }
-    let age = relativeAgeFormatter.localizedString(for: pending.recordedAt, relativeTo: Date())
-    let item = NSMenuItem(
-      title: "Retry Last Transcription (\(age))",
-      action: #selector(retryPendingTranscription),
-      keyEquivalent: ""
-    )
-    item.image = NSImage(systemSymbolName: "arrow.clockwise.circle", accessibilityDescription: nil)
-    menu.addItem(item)
+  private func makeItem(
+    _ title: String, _ action: Selector, key: String = "", symbol: String? = nil
+  ) -> NSMenuItem {
+    let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+    item.target = self
+    // Return and Esc are pressed on their own.
+    if key == "\r" || key == "\u{1B}" { item.keyEquivalentModifierMask = [] }
+    if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+    return item
   }
 
   /// A styled section header — the native inset header on macOS 14+, a small
@@ -212,32 +198,13 @@ extension AppDelegate {
       ])
     return item
   }
-
-  private func truncateText(_ text: String, maxLength: Int) -> String {
-    guard text.count > maxLength else { return text }
-    let endIndex = text.index(text.startIndex, offsetBy: maxLength - 1)
-    return String(text[..<endIndex]) + "…"
-  }
-
-  private func imageForAnimationStyle(_ style: RecordingAnimationStyle) -> NSImage? {
-    let symbolName: String
-    switch style {
-    case .tinyRobot: symbolName = "face.smiling"
-    case .blackHole: symbolName = "smallcircle.filled.circle"
-    case .vuMeter: symbolName = "gauge"
-    case .constellation: symbolName = "star"
-    case .fireflies: symbolName = "aqi.low"
-    case .mycelium: symbolName = "point.3.connected.trianglepath.dotted"
-    case .aurora: symbolName = "water.waves"
-    }
-    return NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
-  }
 }
 
 // MARK: - NSMenuDelegate
 
 extension AppDelegate: NSMenuDelegate {
-  func menuWillOpen(_ menu: NSMenu) {
-    rebuildMenu()
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    guard menu === statusItem?.menu else { return }
+    fill(menu)
   }
 }

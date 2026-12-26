@@ -168,6 +168,46 @@ final class SettingsManagerTests: XCTestCase {
     XCTAssertEqual(manager.getHotkeyBehavior(), .auto)
   }
 
+  // MARK: - API key access
+
+  func testGetAPIKey_IsReadFromTheKeychainOnce() {
+    credentialStore.save("sk-first")
+    XCTAssertEqual(manager.getAPIKey(), "sk-first")
+    credentialStore.delete()
+    XCTAssertEqual(manager.getAPIKey(), "sk-first")
+    manager.saveAPIKey("sk-second")
+    XCTAssertEqual(manager.getAPIKey(), "sk-second")
+  }
+
+  func testLookUpAPIKey_TellsBlockedFromMissing() {
+    XCTAssertEqual(manager.lookUpAPIKey(), .missing)
+    let locked = SettingsManager(defaults: defaults, credentialStore: LockedCredentialStore())
+    XCTAssertEqual(locked.lookUpAPIKey(), .blocked)
+    XCTAssertNil(locked.getAPIKey())
+  }
+
+  // MARK: - Newer settings
+
+  func testNewSettings_StartWithSafeDefaults() {
+    XCTAssertTrue(manager.getSoundFeedback())
+    XCTAssertFalse(manager.getInsertAtCursor(), "needs a permission, so it is opt-in")
+    XCTAssertEqual(manager.getVocabulary(), [])
+    XCTAssertEqual(manager.getShortcut(), .standard)
+  }
+
+  func testVocabulary_IsCleanedUp() {
+    manager.saveVocabulary([" Kubo ", "", "kubo", "vox\n"])
+    XCTAssertEqual(manager.getVocabulary(), ["Kubo", "vox"])
+  }
+
+  func testShortcut_RoundTrips_AndNeverLoadsAnUnusableOne() {
+    let shortcut = Shortcut(keyCode: 49, modifiers: 0x0800)
+    manager.saveShortcut(shortcut)
+    XCTAssertEqual(manager.getShortcut(), shortcut)
+    manager.saveShortcut(Shortcut(keyCode: 15, modifiers: 0))
+    XCTAssertEqual(manager.getShortcut(), .standard)
+  }
+
   // MARK: - Edge cases
 
   func testSaveAndRetrieve_ComplexWhitespace() {
@@ -176,4 +216,11 @@ final class SettingsManagerTests: XCTestCase {
     let retrieved = manager.getAPIKey()
     XCTAssertEqual(retrieved, "sk-proj-test123")
   }
+}
+
+/// A keychain that has the key and won't hand it over.
+private struct LockedCredentialStore: CredentialStore {
+  func save(_ value: String) -> Bool { false }
+  func lookup() -> CredentialLookup { .blocked }
+  func delete() {}
 }

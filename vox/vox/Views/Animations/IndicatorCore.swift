@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Audio sample model
-
-struct AudioSample: Equatable {
-  let level: Float
-  let time: TimeInterval
-}
-
 enum IndicatorPhase: Equatable {
   case listening
   case transcribing
@@ -17,20 +10,22 @@ enum IndicatorPhase: Equatable {
 
 // MARK: - Animation style
 
-/// The recording indicator styles vox offers: six characters (Rover Buddy,
-/// Black Hole, VU Deck, Constellation, Fireflies, Mycelium) and one ambient
-/// (Aurora — polar light along the screen edges).
+/// The recording indicator styles vox offers: eight characters (Totti, Toon
+/// Totti, Rover Buddy, Black Hole, VU Deck, Constellation, Fireflies, Mycelium) and one ambient
+/// (Aurora, polar light along the screen edges). Menus list them in this order.
 ///
 /// Raw values are persisted forever. Aurora deliberately gets a brand-new raw
 /// value; the retired ambient values "voice_wave" (Foxfire/Voice Wave) and
 /// "edge_aura" migrate to it in `SettingsManager.getAnimationStyle()`.
 enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
+  case shihTzu = "shih_tzu"             // Totti — the user's own dog, hair by hair
+  case toonTotti = "toon_totti"         // Toon Totti — the same dog as an animated film would draw her
   case tinyRobot = "tiny_robot"         // Rover Buddy — the signature mascot
-  case blackHole = "black_hole"         // Black Hole — accretion disk + jets
-  case vuMeter = "vu_meter"             // VU Deck — analog needle + lamps
-  case constellation = "constellation"  // Constellation — a star-map of the utterance
-  case fireflies = "fireflies"          // Fireflies — glowing motes gather to listen
-  case mycelium = "mycelium"            // Mycelium — the substrate that connects
+  case blackHole = "black_hole"         // Black Hole — light bent around a burning disk
+  case vuMeter = "vu_meter"             // VU Deck — a wooden meter with a needle
+  case constellation = "constellation"  // Constellation — the night sky in a glass ball
+  case fireflies = "fireflies"          // Fireflies — a jar full of them
+  case mycelium = "mycelium"            // Mycelium — a block of forest floor
   case aurora = "aurora"                // Aurora — edge-lit polar light, no veil
 
   var id: String { rawValue }
@@ -42,6 +37,8 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
 
   var displayName: String {
     switch self {
+    case .shihTzu: return "Totti"
+    case .toonTotti: return "Toon Totti"
     case .tinyRobot: return "Rover Buddy"
     case .blackHole: return "Black Hole"
     case .vuMeter: return "VU Deck"
@@ -54,55 +51,76 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
 
   var menuDescription: String {
     switch self {
+    case .shihTzu:
+      return "A shih tzu who tilts her head while you speak and waves when the text is ready."
+    case .toonTotti:
+      return "Totti as a cartoon: bigger eyes, softer fur, and just as glad to hear you."
     case .tinyRobot:
-      return "A friendly rover that listens, thinks, and cheers — reacts to your voice."
+      return "A friendly rover that listens, thinks it over and cheers when the text is ready."
     case .blackHole:
-      return "A pocket black hole devours your words — the disk blazes as you speak, the ring flares when they land."
+      return "Light bent around a black hole. Every word falls into the burning disk."
     case .vuMeter:
-      return "A warm analog meter from the tape-deck era — the needle rides your voice."
+      return "A warm analog meter from the tape-deck era. The needle follows your voice."
     case .constellation:
-      return "Every phrase ignites a star; your words draw tonight's constellation."
+      return "A night sky in a glass ball. Your words light its stars, one by one."
     case .fireflies:
-      return "A drift of fireflies gathers to listen, glowing brighter as you speak."
+      return "A jar of fireflies. They gather to listen and glow brighter as you speak."
     case .mycelium:
-      return "A living web of light grows with every phrase — your words travel the substrate that connects all things."
+      return "A piece of forest floor. Glowing threads grow in its earth as you speak."
     case .aurora:
-      return "Polar light breathes along the edges of your screen as you speak — never covers your work."
+      return "Polar light along the edges of your screen. It never covers your work."
     }
   }
 
-  var recordingFrameSize: CGSize {
+  /// The SF Symbol that stands for the style in menus.
+  var symbolName: String {
     switch self {
-    case .tinyRobot: return RoverBuddyContent.designSize
-    case .blackHole: return BlackHoleContent.designSize
-    case .vuMeter: return VUMeterContent.designSize
-    case .constellation: return ConstellationIndicator.designSize
-    case .fireflies: return FirefliesIndicator.designSize
-    case .mycelium: return MyceliumIndicator.designSize
-    case .aurora: return CGSize(width: 34, height: 24)
+    case .shihTzu: return "pawprint"
+    case .toonTotti: return "pawprint.fill"
+    case .tinyRobot: return "face.smiling"
+    case .blackHole: return "smallcircle.filled.circle"
+    case .vuMeter: return "gauge"
+    case .constellation: return "star"
+    case .fireflies: return "aqi.low"
+    case .mycelium: return "point.3.connected.trianglepath.dotted"
+    case .aurora: return "water.waves"
     }
   }
 
-  var transcribingFrameSize: CGSize { recordingFrameSize }
-
-  /// Empty space each floating character reserves below itself so the caption
-  /// chip can tuck up close (see `CompactStatusView.floatingLayout`).
-  var chipHeadroom: CGFloat {
+  /// What draws the style's figure. Aurora has none.
+  var scene: (any ShaderScene.Type)? {
     switch self {
-    case .tinyRobot: return RoverBuddyContent.shadowHeadroom
-    case .blackHole: return BlackHoleContent.glowHeadroom
-    case .vuMeter: return 12
-    // The constellation signs its name along the canvas's bottom band, so
-    // the chip may not tuck up into it.
-    case .constellation: return 4
-    case .fireflies: return 10
-    case .mycelium: return 10
-    case .aurora: return 0
+    case .shihTzu: return ShihTzuScene.self
+    case .toonTotti: return ToonTottiScene.self
+    case .tinyRobot: return RoverScene.self
+    case .blackHole: return BlackHoleScene.self
+    case .vuMeter: return VUMeterScene.self
+    case .constellation: return ConstellationScene.self
+    case .fireflies: return FirefliesScene.self
+    case .mycelium: return MyceliumScene.self
+    case .aurora: return nil
     }
+  }
+
+  var recordingFrameSize: CGSize { scene?.designSize ?? .zero }
+
+  /// Empty space each floating character keeps at the bottom of its frame. The
+  /// caption moves up into it (see `StageLayout`).
+  var chipHeadroom: CGFloat { scene?.headroom ?? 0 }
+
+  /// How long the style takes to leave the screen before its window may fade.
+  var closingTime: TimeInterval { scene?.closingTime ?? 0 }
+
+  /// Compiles the style's shader in the background, so the first dictation shows
+  /// without a wait.
+  func prepare() {
+    if let scene { ShaderPainter.load(scene) }
   }
 
   var accentColor: Color {
     switch self {
+    case .shihTzu: return Color(red: 0.98, green: 0.80, blue: 0.62)
+    case .toonTotti: return Color(red: 0.98, green: 0.74, blue: 0.50)
     case .tinyRobot: return Color(red: 0.99, green: 0.68, blue: 0.24)
     case .blackHole: return Color(red: 1.0, green: 0.56, blue: 0.24)
     case .vuMeter: return Color(red: 0.95, green: 0.77, blue: 0.36)
@@ -116,9 +134,8 @@ enum RecordingAnimationStyle: String, CaseIterable, Identifiable {
 
 // MARK: - Indicator size
 
-/// Discrete sizes for the recording indicator. Only the character styles
-/// (Rover Buddy, Black Hole) scale; ambient Aurora ignores this. Raw values
-/// are stable so saved preferences keep loading.
+/// Discrete sizes for the recording indicator. Only the character styles scale;
+/// ambient Aurora ignores this. Raw values are stable so saved preferences keep loading.
 enum IndicatorSize: String, CaseIterable, Identifiable {
   case small
   case medium
@@ -146,9 +163,7 @@ enum IndicatorSize: String, CaseIterable, Identifiable {
     case .small: return 0.75
     case .medium: return 1.0
     case .large: return 1.35
-    // The showpiece setting — a character that owns the corner of the
-    // screen. Canvas art is resolution-independent and sprites render at
-    // 2×, so nothing pixelates on the way up.
+    // The showpiece setting — a character that owns the corner of the screen.
     case .extraLarge: return 1.7
     // The spectacle setting: the character claims most of the visible frame,
     // centered, and the window goes click-through so the Mac stays usable
@@ -168,47 +183,28 @@ enum IndicatorSize: String, CaseIterable, Identifiable {
 // MARK: - Indicator factory
 
 enum StatusIndicatorFactory {
+  /// The figure of a character style, or nothing for an ambient one. `isLive` is false while
+  /// the mic is still starting, `isLeaving` true while the window is about to go. The figures
+  /// act them out.
   @ViewBuilder
-  static func indicator(style: RecordingAnimationStyle, phase: IndicatorPhase,
-                        samples: [AudioSample], size: IndicatorSize) -> some View {
-    let scale = size.scale(for: style)
-    switch style {
-    case .tinyRobot:
-      RoverBuddyIndicator(samples: samples, phase: phase, scale: scale)
-    case .blackHole:
-      BlackHoleIndicator(samples: samples, phase: phase, scale: scale)
-    case .vuMeter:
-      VUMeterIndicator(samples: samples, phase: phase, scale: scale)
-    case .constellation:
-      ConstellationIndicator(samples: samples, phase: phase, scale: scale)
-    case .fireflies:
-      FirefliesIndicator(samples: samples, phase: phase, scale: scale)
-    case .mycelium:
-      MyceliumIndicator(samples: samples, phase: phase, scale: scale)
-    case .aurora:
-      AuroraMiniIndicator(samples: samples, phase: phase)
+  static func indicator(
+    style: RecordingAnimationStyle, phase: IndicatorPhase, level: Float, size: IndicatorSize,
+    isLive: Bool = true, isLeaving: Bool = false
+  ) -> some View {
+    if let scene = style.scene {
+      figure(
+        scene, phase: phase, level: max(0, min(1, level)), scale: size.scale(for: style), isLive: isLive,
+        isLeaving: isLeaving
+      )
+      .id(style)
     }
   }
 
-  @ViewBuilder
-  static func recording(style: RecordingAnimationStyle, samples: [AudioSample], size: IndicatorSize = .medium) -> some View {
-    indicator(style: style, phase: .listening, samples: samples, size: size)
+  private static func figure<Scene: ShaderScene>(
+    _ scene: Scene.Type, phase: IndicatorPhase, level: Float, scale: CGFloat, isLive: Bool,
+    isLeaving: Bool
+  ) -> AnyView {
+    AnyView(
+      FigureView<Scene>(phase: phase, level: level, scale: scale, isLive: isLive, isLeaving: isLeaving))
   }
-
-  @ViewBuilder
-  static func transcribing(style: RecordingAnimationStyle, size: IndicatorSize = .medium) -> some View {
-    indicator(style: style, phase: .transcribing, samples: [], size: size)
-  }
-
-  @ViewBuilder
-  static func feedback(style: RecordingAnimationStyle, isSuccess: Bool, size: IndicatorSize = .medium) -> some View {
-    indicator(style: style, phase: isSuccess ? .success : .error, samples: [], size: size)
-  }
-}
-
-// MARK: - Shared drawing helper
-
-func latestLevel(_ samples: [AudioSample]) -> CGFloat {
-  guard let sample = samples.last else { return 0 }
-  return CGFloat(max(0, min(1, sample.level)))
 }

@@ -1,26 +1,29 @@
+import AVFoundation
 import Carbon.HIToolbox
 import Cocoa
 
 // MARK: - Global hotkeys
 //
 // Everything Carbon lives here: handler installation, hotkey registration,
-// and the ⌘⇧R tap/hold gesture glue. Kept out of AppDelegate.swift so the
+// and the tap/hold gesture glue. Kept out of AppDelegate.swift so the
 // capture flow stays readable (same deal as AppDelegate+Menu.swift).
+
+enum HotKey: UInt32 {
+  case record = 1
+  case escape = 2
+  case enter = 3
+}
 
 extension AppDelegate {
 
-  func setupGlobalShortcut() {
+  func setupHotKeys() {
     // Both kinds, one handler: release events are what make hold-to-talk
     // possible — Carbon delivers them even when another app is frontmost.
     var eventTypes = [
       EventTypeSpec(
-        eventClass: OSType(kEventClassKeyboard),
-        eventKind: OSType(kEventHotKeyPressed)
-      ),
+        eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyPressed)),
       EventTypeSpec(
-        eventClass: OSType(kEventClassKeyboard),
-        eventKind: OSType(kEventHotKeyReleased)
-      )
+        eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyReleased))
     ]
 
     InstallEventHandler(
@@ -36,144 +39,122 @@ extension AppDelegate {
           nil,
           &hotKeyID
         )
-
-        guard let userData = userData else { return noErr }
+        guard let userData, let key = HotKey(rawValue: hotKeyID.id) else { return noErr }
         let appDelegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
+        let isPress = GetEventKind(event) == UInt32(kEventHotKeyPressed)
 
-        switch (hotKeyID.id, GetEventKind(event)) {
-        case (1, UInt32(kEventHotKeyPressed)):
-          DispatchQueue.main.async { appDelegate.mainHotKeyPressed() }
-        case (1, UInt32(kEventHotKeyReleased)):
-          DispatchQueue.main.async { appDelegate.mainHotKeyReleased() }
-        case (2, UInt32(kEventHotKeyPressed)):
-          if appDelegate.audioRecorder.isRecording {
-            DispatchQueue.main.async { appDelegate.cancelRecording() }
-          } else if appDelegate.isTranscribing {
-            DispatchQueue.main.async { appDelegate.cancelTranscriptionAction() }
-          }
-        case (3, UInt32(kEventHotKeyPressed)):
-          if appDelegate.audioRecorder.isRecording {
-            DispatchQueue.main.async { appDelegate.stopRecordingAndTranscribe() }
-          }
-        default:
-          // Esc/Enter releases and unknown ids: nothing to do.
-          break
-        }
+        // When the key moved, by the event's own clock. This handler can run late
+        // if the main thread was busy, and a late "now" makes a tap look held.
+        let age = GetCurrentEventTime() - GetEventTime(event)
+        let time = Date(timeIntervalSinceNow: -max(0, age))
+        DispatchQueue.main.async { appDelegate.hotKey(key, isPress: isPress, at: time) }
         return noErr
       },
-      2,
+      eventTypes.count,
       &eventTypes,
       Unmanaged.passUnretained(self).toOpaque(),
       nil
     )
 
-    var hotKeyID = EventHotKeyID()
-    hotKeyID.signature = OSType(0x766F_7878)  // 'voxx'
-    hotKeyID.id = 1
-
-    RegisterEventHotKey(
-      UInt32(kVK_ANSI_R),
-      UInt32(cmdKey | shiftKey),
-      hotKeyID,
-      GetApplicationEventTarget(),
-      0,
-      &hotKeyRef
-    )
+    if !registerRecordHotKey() {
+      presenter.showError(
+        "\(SettingsManager.shared.getShortcut().displayName) is taken by another app",
+        detail: "Choose another shortcut in Settings", for: 6)
+    }
   }
 
-  // MARK: - ⌘⇧R gesture
-
-  /// Press and release arrive as separate Carbon events; the arbiter turns
-  /// them into actions. The behavior is read at event time, so changing it in
-  /// Settings takes effect immediately — even mid-recording.
-  private func mainHotKeyPressed() {
-    let action = hotKeyGesture.pressed(isRecording: audioRecorder.isRecording, now: Date())
-    if debugMode { debugLog("⌘⇧R pressed → \(action)") }
-    handleGesture(action)
+  private func hotKey(_ key: HotKey, isPress: Bool, at time: Date) {
+    switch (key, isPress) {
+    case (.record, true):
+      perform(gesture.pressed(
+        behavior: SettingsManager.shared.getHotkeyBehavior(), isRecording: flow.isRecording,
+        isLive: flow.liveSince != nil, now: time))
+    case (.record, false):
+      perform(gesture.released(
+        behavior: SettingsManager.shared.getHotkeyBehavior(), liveSince: flow.liveSince, now: time))
+    case (.escape, true):
+      if flow.isRecording { cancelRecording() } else { cancelTranscription() }
+    case (.enter, true):
+      if flow.isRecording { flow.stop() }
+    default:
+      break
+    }
   }
 
-  private func mainHotKeyReleased() {
-    let action = hotKeyGesture.released(
-      behavior: SettingsManager.shared.getHotkeyBehavior(),
-      isRecording: audioRecorder.isRecording,
-      now: Date()
-    )
-    if debugMode { debugLog("⌘⇧R released → \(action)") }
-    handleGesture(action)
+  /// A quick tap's release can come before the mic is live. Called once it is,
+  /// to settle what that release meant.
+  func settleGesture() {
+    perform(gesture.recordingDidStart(behavior: SettingsManager.shared.getHotkeyBehavior()))
   }
 
-  /// A fast tap's release can beat the recorder's async start. Called from
-  /// the start-success path to settle that gesture now that recording is live.
-  func settleHoldToTalkGesture() {
-    let action = hotKeyGesture.recordingDidStart(
-      behavior: SettingsManager.shared.getHotkeyBehavior(),
-      now: Date()
-    )
-    handleGesture(action)
-  }
-
-  private func handleGesture(_ action: HotkeyGestureArbiter.Action) {
+  private func perform(_ action: HotkeyGestureArbiter.Action) {
     switch action {
-    case .startRecording: toggleRecording()
-    case .stopAndTranscribe: stopRecordingAndTranscribe()
+    case .startRecording: startRecording()
+    case .stopAndTranscribe: flow.stop()
     case .cancelRecording: cancelRecording()
+    case .giveUpOnMic:
+      cancelRecording()
+      presenter.showMicWasLate()
     case .ignore: break
     }
   }
 
-  // MARK: - Esc/Enter (registered only while recording)
+  // MARK: - Registration
 
-  func registerRecordingHotKeys() {
-    registerEscHotKey()
-    registerEnterHotKey()
+  /// Claims the shortcut chosen in Settings. Returns false when macOS refuses it.
+  @discardableResult
+  func registerRecordHotKey() -> Bool {
+    unregister(&recordHotKeyRef)
+    let shortcut = SettingsManager.shared.getShortcut()
+    recordHotKeyRef = register(.record, keyCode: shortcut.keyCode, modifiers: shortcut.modifiers)
+    return recordHotKeyRef != nil
   }
 
-  func registerEscHotKey() {
-    guard escHotKeyRef == nil else { return }
-    var escKeyID = EventHotKeyID()
-    escKeyID.signature = OSType(0x766F_7865)  // 'voxe'
-    escKeyID.id = 2
-    RegisterEventHotKey(
-      UInt32(kVK_Escape),
-      0,
-      escKeyID,
-      GetApplicationEventTarget(),
-      0,
-      &escHotKeyRef
-    )
+  /// Lets go of the shortcut while Settings waits for the user to press a new one.
+  func suspendRecordHotKey() {
+    unregister(&recordHotKeyRef)
   }
 
-  func registerEnterHotKey() {
-    guard enterHotKeyRef == nil else { return }
-    var enterKeyID = EventHotKeyID()
-    enterKeyID.signature = OSType(0x766F_7872)  // 'voxr'
-    enterKeyID.id = 3
-    RegisterEventHotKey(
-      UInt32(kVK_Return),
-      0,
-      enterKeyID,
-      GetApplicationEventTarget(),
-      0,
-      &enterHotKeyRef
-    )
-  }
-
-  func unregisterRecordingHotKeys() {
-    unregisterEscHotKey()
-    unregisterEnterHotKey()
-  }
-
-  func unregisterEscHotKey() {
-    if let ref = escHotKeyRef {
-      UnregisterEventHotKey(ref)
-      escHotKeyRef = nil
+  /// Esc and Return belong to vox only while they mean something: both during a
+  /// recording, Esc alone while a transcription can be cancelled.
+  func updateFlowHotKeys() {
+    // macOS is asking whether vox may use the mic. Return and Esc answer that dialog.
+    if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+      unregister(&escHotKeyRef)
+      unregister(&enterHotKeyRef)
+      return
+    }
+    if flow.isRecording || flow.isTranscribing {
+      if escHotKeyRef == nil { escHotKeyRef = register(.escape, keyCode: UInt32(kVK_Escape)) }
+    } else {
+      unregister(&escHotKeyRef)
+    }
+    if flow.isRecording {
+      if enterHotKeyRef == nil { enterHotKeyRef = register(.enter, keyCode: UInt32(kVK_Return)) }
+    } else {
+      unregister(&enterHotKeyRef)
     }
   }
 
-  func unregisterEnterHotKey() {
-    if let ref = enterHotKeyRef {
-      UnregisterEventHotKey(ref)
-      enterHotKeyRef = nil
+  func unregisterAllHotKeys() {
+    unregister(&recordHotKeyRef)
+    unregister(&escHotKeyRef)
+    unregister(&enterHotKeyRef)
+  }
+
+  private func register(_ key: HotKey, keyCode: UInt32, modifiers: UInt32 = 0) -> EventHotKeyRef? {
+    var reference: EventHotKeyRef?
+    let identifier = EventHotKeyID(signature: OSType(0x766F_7878), id: key.rawValue)  // 'voxx'
+    let status = RegisterEventHotKey(
+      keyCode, modifiers, identifier, GetApplicationEventTarget(), 0, &reference)
+    if status != noErr {
+      EventLog.shared.note("hotkey-refused", ["key": "\(key)", "status": "\(status)"])
     }
+    return status == noErr ? reference : nil
+  }
+
+  private func unregister(_ reference: inout EventHotKeyRef?) {
+    if let reference { UnregisterEventHotKey(reference) }
+    reference = nil
   }
 }

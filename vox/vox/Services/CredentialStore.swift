@@ -6,8 +6,23 @@ import Security
 protocol CredentialStore {
   @discardableResult
   func save(_ value: String) -> Bool
-  func get() -> String?
+  func lookup() -> CredentialLookup
   func delete()
+}
+
+enum CredentialLookup: Equatable {
+  case found(String)
+  case missing
+  /// There is a secret, but macOS wouldn't hand it over: the user chose Deny, or
+  /// the keychain is locked.
+  case blocked
+}
+
+extension CredentialStore {
+  func get() -> String? {
+    if case .found(let value) = lookup() { return value }
+    return nil
+  }
 }
 
 /// Stores a single secret in the macOS Keychain as a generic password.
@@ -55,18 +70,18 @@ final class KeychainCredentialStore: CredentialStore {
     }
   }
 
-  func get() -> String? {
+  func lookup() -> CredentialLookup {
     var query = baseQuery
     query[kSecReturnData as String] = true
     query[kSecMatchLimit as String] = kSecMatchLimitOne
 
     var result: AnyObject?
-    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-      let data = result as? Data
-    else {
-      return nil
-    }
-    return String(data: data, encoding: .utf8)
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    if status == errSecItemNotFound { return .missing }
+    guard status == errSecSuccess, let data = result as? Data,
+      let value = String(data: data, encoding: .utf8)
+    else { return .blocked }
+    return .found(value)
   }
 
   func delete() {
@@ -88,6 +103,6 @@ final class InMemoryCredentialStore: CredentialStore {
     return true
   }
 
-  func get() -> String? { value }
+  func lookup() -> CredentialLookup { value.map { .found($0) } ?? .missing }
   func delete() { value = nil }
 }

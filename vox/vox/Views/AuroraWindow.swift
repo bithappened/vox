@@ -263,12 +263,12 @@ final class AuroraView: NSView {
 // session so it follows the display you're working on, fades via alpha, and
 // rebuilds when screens change.
 
-final class AuroraWindowController: NSObject {
+final class AuroraWindowController: NSObject, AmbientIndicator {
   private var panel: NSPanel?
   private var view: AuroraView?
   private var isShowing = false
   private var screenObserver: NSObjectProtocol?
-  private var hideWorkItem: DispatchWorkItem?
+  private var phase = IndicatorPhase.listening
 
   override init() {
     super.init()
@@ -283,8 +283,8 @@ final class AuroraWindowController: NSObject {
 
   // MARK: Public API
 
-  func show(phase: IndicatorPhase = .listening) {
-    hideWorkItem?.cancel(); hideWorkItem = nil
+  func show(phase: IndicatorPhase) {
+    self.phase = phase
     isShowing = true
     ensurePanel()
     guard let panel, let view else { return }
@@ -294,7 +294,6 @@ final class AuroraWindowController: NSObject {
   }
 
   func hide() {
-    hideWorkItem?.cancel(); hideWorkItem = nil
     guard isShowing || panel != nil else { return }
     isShowing = false
     guard let panel else { return }
@@ -305,19 +304,6 @@ final class AuroraWindowController: NSObject {
       // Release so the next recording re-targets the active display.
       if self.panel === panel { self.panel = nil; self.view = nil }
     }
-  }
-
-  func hide(after delay: TimeInterval) {
-    hideWorkItem?.cancel()
-    let work = DispatchWorkItem { [weak self] in self?.hide() }
-    hideWorkItem = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-  }
-
-  func setPhase(_ phase: IndicatorPhase) {
-    guard isShowing else { show(phase: phase); return }
-    hideWorkItem?.cancel(); hideWorkItem = nil
-    view?.setPhase(phase)
   }
 
   func update(level: Float) {
@@ -341,7 +327,7 @@ final class AuroraWindowController: NSObject {
     guard isShowing else { return }
     ensurePanel()
     guard let panel, let view else { return }
-    view.start(phase: .listening)
+    view.start(phase: phase)
     panel.alphaValue = 1
     panel.orderFrontRegardless()
   }

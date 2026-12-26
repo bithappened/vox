@@ -1,518 +1,246 @@
+import AVFoundation
 import Carbon.HIToolbox
 import Cocoa
-import SwiftUI
 
+/// Puts vox together: the dictation flow, its windows, the menu and the shortcut. What a
+/// dictation looks and sounds like is up to `DictationPresenter`.
+///
+/// Menu construction lives in AppDelegate+Menu.swift and Carbon hotkey plumbing
+/// in AppDelegate+Hotkeys.swift; the members they use are intentionally not
+/// `private`.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  // Menu construction lives in AppDelegate+Menu.swift and Carbon hotkey
-  // plumbing in AppDelegate+Hotkeys.swift; the members they read and the
-  // @objc actions they target are intentionally not `private`.
   var statusItem: NSStatusItem?
-  private var statusWindow: StatusWindowController?
-  private var ambientWindow: AuroraWindowController?
-  private var settingsWindow: SettingsWindowController?
-  private var historyWindow: HistoryWindowController?
-  let audioRecorder = AudioRecorder()
-  private let transcriptionService = TranscriptionService()
-  var hotKeyRef: EventHotKeyRef?
+  lazy var statusWindow = StatusWindowController()
+  private lazy var ambientWindow = AuroraWindowController()
+  private lazy var settingsModel = SettingsModel(
+    hooks: SettingsModel.Hooks(
+      styleDidChange: { [weak self] in self?.styleDidChange() },
+      claimShortcut: { [weak self] in self?.registerRecordHotKey() ?? false },
+      releaseShortcut: { [weak self] in self?.suspendRecordHotKey() }))
+  private lazy var settingsWindow = SettingsWindowController(model: self.settingsModel)
+  private lazy var welcomeWindow = WelcomeWindowController(settings: self.settingsModel)
+  private lazy var historyWindow = HistoryWindowController()
+  private lazy var icon = StatusIconController(button: statusItem?.button) { [weak self] in
+    self?.flow.isTranscribing == true ? .transcribing : .idle
+  }
+  lazy var presenter = DictationPresenter(
+    flow: flow, floating: statusWindow, ambient: ambientWindow, icon: icon,
+    isAmbientStyle: { SettingsManager.shared.getAnimationStyle().isAmbient },
+    play: { SoundFeedback.shared.play($0) },
+    deliver: { [weak self] in self?.deliver($0, isNewest: $1) ?? "" })
+
+  let recordings = PendingRecordingStore.shared
+  lazy var flow = DictationFlow(
+    transcriber: TranscriptionService {
+      let settings = SettingsManager.shared
+      return TranscriptionService.Options(
+        apiKey: settings.getAPIKey(), language: settings.getLanguagePreference(),
+        vocabulary: settings.getVocabulary())
+    })
+  private let inserter = TextInserter()
+  private var terminationSignal: DispatchSourceSignal?
+  private var activity: NSObjectProtocol?
+
+  /// Turns presses and releases of the shortcut into tap-vs-hold decisions.
+  var gesture = HotkeyGestureArbiter()
+  var recordHotKeyRef: EventHotKeyRef?
   var escHotKeyRef: EventHotKeyRef?
   var enterHotKeyRef: EventHotKeyRef?
-  /// Turns ⌘⇧R press/release pairs into tap-vs-hold decisions.
-  var hotKeyGesture = HotkeyGestureArbiter()
-  private var recordingStartTime: Date?
-  var isTranscribing = false
-  private var recordingWarnItem: DispatchWorkItem?
-  private var recordingStopItem: DispatchWorkItem?
-  private var iconState: StatusIconState = .idle
-  private var iconTimer: Timer?
-  private var iconLevels: [Float] = []
-  private var iconTick = 0
-  private var iconRevertItem: DispatchWorkItem?
-
-  /// The API rejects audio over 25 MB (~25 min of 128 kbps AAC), so warn as a
-  /// recording approaches the ceiling and stop it before words get lost.
-  private let recordingWarnAfter: TimeInterval = 20 * 60
-  private let recordingHardStopAfter: TimeInterval = 24 * 60
-
-  // Flip to true to dump every recording to ~/vox_debug_audio/ and emit verbose logs.
-  let debugMode = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.accessory)
+    EventLog.shared.note("launch", ["version": AppInfo.version])
+    quitProperlyWhenKilled()
+
+    recordings.adoptOrphans()
+    flow.onEvent = { [weak self] in self?.handle($0) }
+    flow.onLevel = { [weak self] level in
+      self?.statusWindow.appendSample(level)
+      self?.ambientWindow.update(level: level)
+      self?.icon.note(level: level)
+    }
 
     setupMenuBar()
-    setupGlobalShortcut()
+    setupHotKeys()
+    statusWindow.prepare()
 
-    statusWindow = StatusWindowController()
-    ambientWindow = AuroraWindowController()
-    settingsWindow = SettingsWindowController()
-    historyWindow = HistoryWindowController()
+    SettingsManager.shared.getAnimationStyle().prepare()
+    // Reading the key can put up a dialog that holds everything until it is answered.
+    // The menu-bar icon should be there by then.
+    DispatchQueue.main.async { self.settlePermissions() }
+  }
 
-    audioRecorder.debugMode = debugMode
-    audioRecorder.onAudioLevelChange = { [weak self] level in
-      self?.statusWindow?.appendSample(level)
-      self?.ambientWindow?.update(level: level)
-      self?.noteIconLevel(level)
-    }
-
-    if !SettingsManager.shared.hasAPIKey() {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-        self?.showWelcome()
+  /// macOS may ask whether vox can read its key and use the mic, for example after an
+  /// update. It should ask now, and not in the middle of a sentence.
+  private func settlePermissions() {
+    let settings = SettingsManager.shared
+    let key = settings.lookUpAPIKey()
+    if !settings.hasFinishedOnboarding() {
+      guard key != .missing else {
+        welcomeWindow.show()
+        return
       }
+      // Whoever has a key has used vox before and needs no introduction.
+      settings.markOnboardingFinished()
+    }
+    if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+      AVCaptureDevice.requestAccess(for: .audio) { _ in }
     }
   }
 
-  // MARK: - Recording control
-
-  @objc func toggleRecording() {
-    guard SettingsManager.shared.hasAPIKey() else {
-      // The start attempt dies here, so the press that stamped a pending
-      // gesture must not haunt a later (e.g. menu-started) recording.
-      hotKeyGesture.recordingDidEnd()
-      statusWindow?.showError("Please configure API key in Settings")
-      statusWindow?.hide(after: 2.5)
-      return
-    }
-
-    if audioRecorder.isRecording {
-      stopRecording()
-    } else {
-      startRecording()
-    }
-    rebuildMenu()
+  /// `make install` ends the running vox with SIGTERM, which stops a process on the
+  /// spot. Quitting instead closes a recording in progress, so that it isn't lost.
+  private func quitProperlyWhenKilled() {
+    signal(SIGTERM, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    source.setEventHandler { NSApp.terminate(nil) }
+    source.resume()
+    terminationSignal = source
   }
 
-  private func startRecording() {
-    let startTime = Date()
-    recordingStartTime = startTime
+  /// Opening vox while it runs, from Finder or Spotlight, should show that it is there.
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+    if !hasVisibleWindows { openSettings() }
+    return false
+  }
 
-    showRecordingStatus(startTime: startTime)
-    setIconState(.recording)
+  func applicationWillTerminate(_ notification: Notification) {
+    unregisterAllHotKeys()
+    flow.closeForQuit()
+    recordings.purgeDiscarded()
+    TranscriptionHistory.shared.flush()
+  }
 
-    registerRecordingHotKeys()
-    scheduleDurationGuards()
+  // MARK: - Dictating
 
-    audioRecorder.startRecording { [weak self] result in
-      switch result {
-      case .success:
-        self?.showAmbient(.listening)
-        // A fast tap's release may have already come and gone; in hold mode
-        // the recording must not stay latched.
-        self?.settleHoldToTalkGesture()
-      case .failure(let error):
-        self?.hotKeyGesture.recordingDidEnd()
-        self?.cleanupRecording()
-        self?.recordingStartTime = nil
-        self?.setIconState(.error)
-        // Ambient first, so the pill's error text orders in front of it.
-        self?.showAmbient(.error, hideAfter: 2)
-        self?.showErrorStatus(error.localizedDescription, hideAfter: 2)
+  @objc func startRecording() {
+    switch SettingsManager.shared.lookUpAPIKey() {
+    case .found:
+      if isMicrophoneBlocked {
+        gesture.recordingDidEnd()
+        presenter.showError(
+          "macOS blocks the microphone for vox", detail: "Turn vox on in System Settings", for: 5)
+        SystemSettings.open(.microphone)
+      } else {
+        flow.start()
       }
+    case .missing:
+      // The press that led here must not be read as part of a later recording.
+      gesture.recordingDidEnd()
+      settingsWindow.show(.transcription)
+    case .blocked:
+      gesture.recordingDidEnd()
+      presenter.showError(
+        "macOS didn’t let vox read your API key", detail: "Choose Always Allow when it asks", for: 5)
     }
   }
 
-  @objc func stopRecordingAndTranscribe() {
-    guard audioRecorder.isRecording else { return }
-    stopRecording()
-    rebuildMenu()
+  private var isMicrophoneBlocked: Bool {
+    let status = AVCaptureDevice.authorizationStatus(for: .audio)
+    return status == .denied || status == .restricted
   }
 
-  private func stopRecording() {
-    let recordingDuration = recordingStartTime.map { Date().timeIntervalSince($0) }
-    recordingStartTime = nil
-    hotKeyGesture.recordingDidEnd()
-    // Enter is done, but Esc stays live so the user can cancel the transcription.
-    unregisterEnterHotKey()
-    clearDurationGuards()
+  @objc func stopRecording() { flow.stop() }
+  @objc func cancelRecording() { flow.cancel() }
+  @objc func cancelTranscription() { flow.cancelTranscription() }
+  @objc func undoCancel() { flow.undoCancel() }
+  @objc func transcribeLastAgain() { flow.transcribeLastAgain() }
 
-    audioRecorder.stopRecording { [weak self] result in
-      guard let self = self else { return }
-      switch result {
-      case .success(let audioURL):
-        self.isTranscribing = true
-        self.setIconState(.transcribing)
-        self.showAmbient(.transcribing)
-        self.showTranscribingStatus()
-        self.transcribe(audioURL: audioURL, recordingDuration: recordingDuration)
-      case .failure(let error):
-        self.unregisterEscHotKey()
-        self.setIconState(.error)
-        self.showAmbient(.error, hideAfter: 2)
-        self.showErrorStatus(error.localizedDescription, hideAfter: 2)
-      }
+  @objc func retryRecording(_ sender: NSMenuItem) {
+    guard let recording = sender.representedObject as? PendingRecording else { return }
+    flow.retry(recording)
+  }
+
+  /// The menu lists the newest ones. The files can be played in any audio app.
+  @objc func showSavedRecordings() {
+    NSWorkspace.shared.activateFileViewerSelecting(recordings.all().map(\.url))
+  }
+
+  private func handle(_ event: DictationEvent) {
+    presenter.show(event)
+    switch event {
+    case .listening:
+      // Can end the recording.
+      settleGesture()
+    case .transcribing:
+      gesture.recordingDidEnd()
+    case .ended:
+      if !flow.isRecording { gesture.recordingDidEnd() }
+    case .waking, .notice:
+      break
+    }
+    updateFlowHotKeys()
+    updateActivity()
+  }
+
+  /// Keeps macOS from slowing vox down or going to sleep while it holds words that
+  /// aren't text yet.
+  private func updateActivity() {
+    let isBusy = flow.isRecording || flow.isTranscribing
+    if isBusy, activity == nil {
+      activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Dictation")
+    } else if !isBusy, let running = activity {
+      ProcessInfo.processInfo.endActivity(running)
+      activity = nil
     }
   }
 
-  @objc func cancelRecording() {
-    recordingStartTime = nil
-    hotKeyGesture.recordingDidEnd()
-    cleanupRecording()
-    audioRecorder.cancelRecording()
-    setIconState(.idle)
-    rebuildMenu()
-    statusWindow?.hide()
-  }
-
-  /// Cancels an in-flight transcription (Esc or the menu item). The recording
-  /// is kept for retry by the transcribe completion's cancelled path.
-  @objc func cancelTranscriptionAction() {
-    guard isTranscribing else { return }
-    transcriptionService.cancelTranscription()
-  }
-
-  /// Re-submits a recording that survived a failed or cancelled transcription.
-  @objc func retryPendingTranscription() {
-    guard !audioRecorder.isRecording, !isTranscribing else { return }
-    guard let pending = PendingRecordingStore.shared.current() else {
-      rebuildMenu()
-      return
+  /// Puts the text where the user wants it and says where that was.
+  private func deliver(_ text: String, isNewest: Bool) -> String {
+    welcomeWindow.note(text: text)
+    guard isNewest else { return "Saved to History" }
+    if SettingsManager.shared.getInsertAtCursor(), TextInserter.isAllowed, inserter.insert(text) {
+      return "Inserted"
     }
-    isTranscribing = true
-    setIconState(.transcribing)
-    registerEscHotKey()
-    showAmbient(.transcribing)
-    showTranscribingStatus()
-    transcribe(audioURL: pending.url, recordingDuration: pending.duration)
-    rebuildMenu()
-  }
-
-  private func cleanupRecording() {
-    unregisterRecordingHotKeys()
-    clearDurationGuards()
-    ambientWindow?.hide()
-  }
-
-  // MARK: - Status-item icon state
-
-  /// Drives the menu-bar icon: static states swap the image once; recording
-  /// and transcribing run a ~12 fps timer; success/error flash then revert.
-  private func setIconState(_ state: StatusIconState) {
-    iconRevertItem?.cancel()
-    iconRevertItem = nil
-    iconState = state
-
-    switch state {
-    case .recording, .transcribing:
-      startIconTimer()
-    case .idle:
-      stopIconTimer()
-    case .success, .error:
-      stopIconTimer()
-      let revert = DispatchWorkItem { [weak self] in self?.setIconState(.idle) }
-      iconRevertItem = revert
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: revert)
-    }
-
-    refreshIcon()
-    statusItem?.button?.toolTip = iconToolTip(for: state)
-  }
-
-  private func noteIconLevel(_ level: Float) {
-    guard iconState == .recording else { return }
-    iconLevels.append(level)
-    if iconLevels.count > 24 {
-      iconLevels.removeFirst(iconLevels.count - 24)
-    }
-  }
-
-  private func startIconTimer() {
-    guard iconTimer == nil else { return }
-    let timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 12.0, repeats: true) { [weak self] _ in
-      self?.iconTick += 1
-      self?.refreshIcon()
-    }
-    timer.tolerance = 0.02
-    iconTimer = timer
-  }
-
-  private func stopIconTimer() {
-    iconTimer?.invalidate()
-    iconTimer = nil
-    iconLevels.removeAll(keepingCapacity: true)
-  }
-
-  private func refreshIcon() {
-    statusItem?.button?.image = StatusItemIcon.image(for: iconState, levels: iconLevels, tick: iconTick)
-  }
-
-  private func iconToolTip(for state: StatusIconState) -> String {
-    switch state {
-    case .idle: return "vox"
-    case .recording: return "vox — recording"
-    case .transcribing: return "vox — transcribing…"
-    case .success: return "vox — copied"
-    case .error: return "vox — error"
-    }
-  }
-
-  private func scheduleDurationGuards() {
-    let warn = DispatchWorkItem { [weak self] in
-      self?.statusWindow?.flashNotice("Long recording — stopping at 24:00")
-    }
-    let stop = DispatchWorkItem { [weak self] in
-      guard let self, self.audioRecorder.isRecording else { return }
-      self.stopRecordingAndTranscribe()
-    }
-    recordingWarnItem = warn
-    recordingStopItem = stop
-    DispatchQueue.main.asyncAfter(deadline: .now() + recordingWarnAfter, execute: warn)
-    DispatchQueue.main.asyncAfter(deadline: .now() + recordingHardStopAfter, execute: stop)
-  }
-
-  private func clearDurationGuards() {
-    recordingWarnItem?.cancel()
-    recordingStopItem?.cancel()
-    recordingWarnItem = nil
-    recordingStopItem = nil
-  }
-
-  // MARK: - Transcription
-
-  private func transcribe(audioURL: URL, recordingDuration: TimeInterval?) {
-    let debugURL = debugMode ? saveDebugAudio(from: audioURL) : nil
-
-    transcriptionService.transcribe(audioURL: audioURL) { [weak self] result in
-      guard let self = self else { return }
-
-      DispatchQueue.main.async {
-        self.isTranscribing = false
-        // A new recording may have started mid-transcription; its Esc must survive.
-        if !self.audioRecorder.isRecording {
-          self.unregisterEscHotKey()
-        }
-
-        switch result {
-        case .success(let text):
-          let language = SettingsManager.shared.getLanguagePreference()
-          TranscriptionHistory.shared.addEntry(
-            text: text,
-            language: language,
-            duration: recordingDuration
-          )
-
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(text, forType: .string)
-
-          self.setIconState(.success)
-          self.showSuccessStatus("Copied", hideAfter: 1.4)
-          self.showAmbient(.success, hideAfter: 1.4)
-
-          // A successful retry consumed the kept recording; a normal success
-          // has no further use for the temp file.
-          if PendingRecordingStore.shared.current()?.path == audioURL.path {
-            PendingRecordingStore.shared.clear()
-          } else {
-            try? FileManager.default.removeItem(at: audioURL)
-          }
-
-          if self.debugMode {
-            debugLog("Transcription: \"\(text)\"")
-            if let debugURL = debugURL {
-              debugLog("Debug audio saved: \(debugURL.path)")
-            }
-          }
-
-        case .failure(let error):
-          // The words survive every failure: park the audio and offer a retry.
-          PendingRecordingStore.shared.keep(audioURL: audioURL, duration: recordingDuration)
-
-          if case TranscriptionError.cancelled = error {
-            self.setIconState(.idle)
-            self.statusWindow?.hide()
-            self.ambientWindow?.hide()
-          } else {
-            self.setIconState(.error)
-            // Ambient first, so the pill's error text orders in front of it.
-            self.showAmbient(.error, hideAfter: 2.4)
-            self.showErrorStatus(error.localizedDescription, hideAfter: 2.4)
-          }
-
-          if self.debugMode {
-            debugLog("Transcription error: \(error.localizedDescription)")
-            if let debugURL = debugURL {
-              debugLog("Debug audio saved: \(debugURL.path)")
-            }
-          }
-        }
-
-        self.rebuildMenu()
-      }
-    }
-  }
-
-  /// Saves a copy of the audio file for offline debugging.
-  private func saveDebugAudio(from sourceURL: URL) -> URL? {
-    let homeDir = FileManager.default.homeDirectoryForCurrentUser
-    let debugDir = homeDir.appendingPathComponent("vox_debug_audio")
-    try? FileManager.default.createDirectory(at: debugDir, withIntermediateDirectories: true)
-
-    let filename = "recording_\(Int(Date().timeIntervalSince1970)).m4a"
-    let destURL = debugDir.appendingPathComponent(filename)
-
-    do {
-      try FileManager.default.copyItem(at: sourceURL, to: destURL)
-      return destURL
-    } catch {
-      debugLog("Failed to save debug audio: \(error)")
-      return nil
-    }
+    inserter.copy(text)
+    return "Copied"
   }
 
   // MARK: - Menu actions
 
   @objc func copyRecentTranscription(_ sender: NSMenuItem) {
     guard let text = sender.representedObject as? String else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-
-    showSuccessStatus("Copied", hideAfter: 1)
-    showAmbient(.success, hideAfter: 1)
+    inserter.copy(text)
+    guard !flow.isRecording, !flow.isTranscribing else { return }
+    presenter.showSuccess("Copied", detail: DictationPresenter.preview(of: text))
   }
 
   @objc func setPosition(_ sender: NSMenuItem) {
     guard let position = sender.representedObject as? StatusWindowPosition else { return }
     SettingsManager.shared.savePosition(position)
-    rebuildMenu()
-  }
-
-  @objc func setTranscriptionModel(_ sender: NSMenuItem) {
-    guard let model = sender.representedObject as? TranscriptionModel else { return }
-    SettingsManager.shared.saveTranscriptionModel(model)
-    rebuildMenu()
+    styleDidChange()
   }
 
   @objc func setAnimationStyle(_ sender: NSMenuItem) {
     guard let style = sender.representedObject as? RecordingAnimationStyle else { return }
     SettingsManager.shared.saveAnimationStyle(style)
-    statusWindow?.viewModel.animationStyle = style
-    if let recordingStartTime {
-      if style.isAmbient {
-        statusWindow?.hide()
-        showAmbient(.listening)
-      } else {
-        ambientWindow?.hide()
-        showRecordingStatus(startTime: recordingStartTime)
-      }
-    } else if !style.isAmbient {
-      ambientWindow?.hide()
-    } else {
-      statusWindow?.hide()
-    }
-    rebuildMenu()
+    styleDidChange()
   }
 
   @objc func setIndicatorSize(_ sender: NSMenuItem) {
     guard let size = sender.representedObject as? IndicatorSize else { return }
     SettingsManager.shared.saveIndicatorSize(size)
-    statusWindow?.viewModel.indicatorSize = size
-    rebuildMenu()
+    styleDidChange()
   }
 
-  private var isAmbientStyle: Bool {
-    SettingsManager.shared.getAnimationStyle().isAmbient
+  /// Moves a dictation in progress over to the newly chosen style, size and position.
+  func styleDidChange() {
+    statusWindow.readSettings()
+    SettingsManager.shared.getAnimationStyle().prepare()
+    presenter.styleDidChange()
   }
 
-  private func showRecordingStatus(startTime: Date) {
-    guard !isAmbientStyle else {
-      statusWindow?.hide()
-      return
-    }
-    statusWindow?.setCancelHandler { [weak self] in
-      self?.cancelRecording()
-    }
-    statusWindow?.showRecording(startTime: startTime)
-  }
+  @objc func openSettings() { settingsWindow.show() }
+  @objc func openHistory() { historyWindow.show() }
+  @objc func quitApp() { NSApp.terminate(nil) }
 
-  private func showTranscribingStatus() {
-    guard !isAmbientStyle else {
-      statusWindow?.hide()
-      return
-    }
-    statusWindow?.showTranscribing()
-  }
+  @objc func showAbout() { settingsWindow.show(.about) }
+}
 
-  private func showSuccessStatus(_ message: String, hideAfter delay: TimeInterval) {
-    guard !isAmbientStyle else {
-      statusWindow?.hide()
-      return
-    }
-    statusWindow?.showSuccess(message)
-    statusWindow?.hide(after: delay)
-  }
-
-  /// Errors always show the pill — even in an ambient style, whose red tint
-  /// alone can't tell the user what went wrong. Show the ambient first; the
-  /// pill's order-front then puts the text above it.
-  private func showErrorStatus(_ message: String, hideAfter delay: TimeInterval) {
-    statusWindow?.showError(message)
-    statusWindow?.hide(after: delay)
-  }
-
-  private func showAmbient(_ phase: IndicatorPhase, hideAfter delay: TimeInterval? = nil) {
-    guard isAmbientStyle else {
-      ambientWindow?.hide()
-      return
-    }
-    ambientWindow?.show(phase: phase)
-    if let delay {
-      ambientWindow?.hide(after: delay)
-    }
-  }
-
-  @objc func openSettings() {
-    settingsWindow?.show()
-  }
-
-  @objc func openHistory() {
-    historyWindow?.show()
-  }
-
-  @objc func showAbout() {
-    let alert = NSAlert()
-    alert.messageText = "vox"
-    alert.informativeText = """
-      A simple audio transcription app.
-
-      Version 1.0
-      Powered by OpenAI Whisper API
-
-      Shortcuts:
-      Record: ⌘⇧R — tap to toggle, hold to talk
-      Accept (transcribe): Enter
-      Cancel: Esc
-      """
-    alert.alertStyle = .informational
-    alert.addButton(withTitle: "OK")
-    alert.runModal()
-  }
-
-  @objc func quitApp() {
-    NSApp.terminate(nil)
-  }
-
-  private func showWelcome() {
-    let alert = NSAlert()
-    alert.messageText = "Welcome to vox!"
-    alert.informativeText = """
-      To get started, add your OpenAI API key in Settings.
-
-      You can get one from platform.openai.com
-      """
-    alert.alertStyle = .informational
-    alert.addButton(withTitle: "Open Settings")
-    alert.addButton(withTitle: "Later")
-
-    if alert.runModal() == .alertFirstButtonReturn {
-      openSettings()
-    }
-  }
-
-  // MARK: - Cleanup
-
-  func applicationWillTerminate(_ notification: Notification) {
-    if let hotKeyRef = hotKeyRef {
-      UnregisterEventHotKey(hotKeyRef)
-    }
-    unregisterRecordingHotKeys()
-    cleanupRecording()
+/// Facts about this build.
+enum AppInfo {
+  static var version: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
   }
 }

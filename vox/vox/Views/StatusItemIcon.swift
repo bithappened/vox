@@ -22,7 +22,7 @@ enum StatusItemIcon {
   static func image(for state: StatusIconState, levels: [Float], tick: Int) -> NSImage {
     switch state {
     case .idle:
-      return symbol("mic.fill")
+      return mark()
     case .success:
       return symbol("checkmark.circle.fill")
     case .error:
@@ -32,6 +32,43 @@ enum StatusItemIcon {
     case .transcribing:
       return ellipsis(tick: tick)
     }
+  }
+
+  /// The app icon in one color: a hole with its disk passing in front.
+  private static func mark() -> NSImage {
+    let image = NSImage(size: size, flipped: false) { rect in
+      guard let context = NSGraphicsContext.current?.cgContext else { return false }
+      let center = CGPoint(x: rect.midX, y: rect.midY)
+      let radius: CGFloat = 5.4
+
+      context.setLineWidth(1.9)
+      context.addArc(center: center, radius: radius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
+      context.strokePath()
+
+      // Two shallow curves that meet in a point on either side.
+      let disk = CGMutablePath()
+      let left = CGPoint(x: center.x - 10.6, y: center.y + 2.5)
+      let right = CGPoint(x: center.x + 10.6, y: center.y - 2.5)
+      disk.move(to: left)
+      disk.addQuadCurve(to: right, control: CGPoint(x: center.x - 0.6, y: center.y - 3.5))
+      disk.addQuadCurve(to: left, control: CGPoint(x: center.x + 0.6, y: center.y + 0.3))
+      disk.closeSubpath()
+
+      // A gap around the disk keeps it apart from the ring at this size.
+      context.saveGState()
+      context.setBlendMode(.destinationOut)
+      context.addPath(disk)
+      context.setLineWidth(2)
+      context.setLineJoin(.round)
+      context.strokePath()
+      context.restoreGState()
+      context.addPath(disk)
+      context.fillPath()
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "vox"
+    return image
   }
 
   private static func symbol(_ name: String) -> NSImage {
@@ -87,5 +124,86 @@ enum StatusItemIcon {
     }
     image.isTemplate = true
     return image
+  }
+}
+
+/// Keeps the menu-bar icon in step with the dictation flow. Recording and
+/// transcribing redraw about 12 times a second; a tick or an error shows briefly
+/// and then gives way to what vox is doing by then.
+final class StatusIconController: StatusIcon {
+  private weak var button: NSStatusBarButton?
+  /// What to show when a tick or an error has had its time.
+  private let resting: () -> StatusIconState
+  private var timer: Timer?
+  private var revert: DispatchWorkItem?
+  private var levels: [Float] = []
+  private var tick = 0
+
+  var state: StatusIconState = .idle {
+    didSet { stateChanged() }
+  }
+
+  init(button: NSStatusBarButton?, resting: @escaping () -> StatusIconState = { .idle }) {
+    self.button = button
+    self.resting = resting
+  }
+
+  func note(level: Float) {
+    guard state == .recording else { return }
+    levels.append(level)
+    if levels.count > 24 { levels.removeFirst(levels.count - 24) }
+  }
+
+  private func stateChanged() {
+    revert?.cancel()
+    revert = nil
+    switch state {
+    case .recording, .transcribing:
+      startTimer()
+    case .idle:
+      stopTimer()
+    case .success, .error:
+      stopTimer()
+      let work = DispatchWorkItem { [weak self] in
+        guard let self else { return }
+        self.state = self.resting()
+      }
+      revert = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+    }
+    draw()
+    button?.toolTip = toolTip
+  }
+
+  private func startTimer() {
+    guard timer == nil else { return }
+    let timer = Timer(timeInterval: 1.0 / 12.0, repeats: true) { [weak self] _ in
+      self?.tick += 1
+      self?.draw()
+    }
+    timer.tolerance = 0.02
+    // Common modes, so the icon keeps moving while the menu is open.
+    RunLoop.main.add(timer, forMode: .common)
+    self.timer = timer
+  }
+
+  private func stopTimer() {
+    timer?.invalidate()
+    timer = nil
+    levels.removeAll(keepingCapacity: true)
+  }
+
+  private func draw() {
+    button?.image = StatusItemIcon.image(for: state, levels: levels, tick: tick)
+  }
+
+  private var toolTip: String {
+    switch state {
+    case .idle: return "vox"
+    case .recording: return "vox is recording"
+    case .transcribing: return "vox is transcribing"
+    case .success: return "Text is ready"
+    case .error: return "vox had a problem"
+    }
   }
 }

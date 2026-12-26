@@ -1,28 +1,5 @@
 import Foundation
 
-/// Transcription model options
-enum TranscriptionModel: String, CaseIterable {
-  case gpt4oTranscribe = "gpt-4o-transcribe"
-  case gpt4oMiniTranscribe = "gpt-4o-mini-transcribe"
-  case whisper1 = "whisper-1"
-
-  var displayName: String {
-    switch self {
-    case .gpt4oTranscribe: return "GPT-4o Transcribe"
-    case .gpt4oMiniTranscribe: return "GPT-4o Mini (Faster)"
-    case .whisper1: return "Whisper-1 (Legacy)"
-    }
-  }
-
-  var description: String {
-    switch self {
-    case .gpt4oTranscribe: return "Best accuracy, handles noisy audio"
-    case .gpt4oMiniTranscribe: return "Faster response, lower cost"
-    case .whisper1: return "Original Whisper model"
-    }
-  }
-}
-
 /// Position options for the status window
 enum StatusWindowPosition: String, CaseIterable {
   case topRight = "top-right"
@@ -42,7 +19,7 @@ enum StatusWindowPosition: String, CaseIterable {
   }
 }
 
-/// How the ⌘⇧R hotkey interprets presses and releases.
+/// How the record shortcut interprets presses and releases.
 enum HotkeyBehavior: String, CaseIterable {
   case auto
   case toggle
@@ -58,9 +35,9 @@ enum HotkeyBehavior: String, CaseIterable {
 
   var description: String {
     switch self {
-    case .auto: return "Tap to start and stop, or hold and release to dictate in one gesture."
-    case .toggle: return "Tap starts, tap stops — releasing the keys does nothing."
-    case .hold: return "Records only while held; release transcribes, a quick tap cancels."
+    case .auto: return "Tap to start and tap to stop, or hold while you speak and let go."
+    case .toggle: return "One tap starts, the next one stops. Letting go does nothing."
+    case .hold: return "Records only while you hold it. A quick tap cancels."
     }
   }
 }
@@ -77,10 +54,21 @@ final class SettingsManager {
 
   private let languageKey = "vox_language_preference"
   private let positionKey = "vox_status_window_position"
-  private let transcriptionModelKey = "vox_transcription_model"
+  // "vox_transcription_model" held the choice between three OpenAI models that
+  // shut down on 26 February 2027. vox no longer reads it. Never reuse the key.
   private let animationStyleKey = "vox_recording_animation_style"
   private let indicatorSizeKey = "vox_recording_indicator_size"
   private let hotkeyBehaviorKey = "vox_hotkey_behavior"
+  private let shortcutKey = "vox_shortcut"
+  private let soundKey = "vox_sound_feedback"
+  private let insertKey = "vox_insert_at_cursor"
+  private let vocabularyKey = "vox_vocabulary"
+  private let onboardedKey = "vox_onboarding_done"
+
+  /// The key as last read. macOS can take a while to answer, and asks the user
+  /// for permission after the app has been re-signed, so once per launch is
+  /// plenty.
+  private var cachedAPIKey: String?
 
   // Legacy key used by versions prior to Keychain migration.
   private let legacyAPIKeyKey = "vox_api_key"
@@ -102,18 +90,32 @@ final class SettingsManager {
   func saveAPIKey(_ key: String) -> Bool {
     let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return false }
-    return credentialStore.save(trimmed)
+    guard credentialStore.save(trimmed) else { return false }
+    cachedAPIKey = trimmed
+    return true
   }
 
   func getAPIKey() -> String? {
-    guard let key = credentialStore.get() else { return nil }
-    let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-    return trimmed.isEmpty ? nil : trimmed
+    if case .found(let key) = lookUpAPIKey() { return key }
+    return nil
   }
 
   func hasAPIKey() -> Bool { getAPIKey() != nil }
 
-  func deleteAPIKey() { credentialStore.delete() }
+  func lookUpAPIKey() -> CredentialLookup {
+    if let cachedAPIKey { return .found(cachedAPIKey) }
+    let lookup = credentialStore.lookup()
+    guard case .found(let stored) = lookup else { return lookup }
+    let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return .missing }
+    cachedAPIKey = trimmed
+    return .found(trimmed)
+  }
+
+  func deleteAPIKey() {
+    cachedAPIKey = nil
+    credentialStore.delete()
+  }
 
   /// One-time migration from UserDefaults to Keychain. Safe to call repeatedly.
   private func migrateLegacyAPIKeyIfNeeded() {
@@ -156,19 +158,34 @@ final class SettingsManager {
     return position
   }
 
-  // MARK: - Transcription model
+  // MARK: - Vocabulary
 
-  func saveTranscriptionModel(_ model: TranscriptionModel) {
-    defaults.set(model.rawValue, forKey: transcriptionModelKey)
+  /// Names and terms OpenAI should expect to hear.
+  func getVocabulary() -> [String] {
+    defaults.stringArray(forKey: vocabularyKey) ?? []
   }
 
-  /// Returns `.gpt4oMiniTranscribe` by default (faster for short voice notes).
-  func getTranscriptionModel() -> TranscriptionModel {
-    guard let raw = defaults.string(forKey: transcriptionModelKey),
-      let model = TranscriptionModel(rawValue: raw)
-    else { return .gpt4oMiniTranscribe }
-    return model
+  func saveVocabulary(_ words: [String]) {
+    var seen = Set<String>()
+    let cleaned = words
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    defaults.set(cleaned, forKey: vocabularyKey)
   }
+
+  // MARK: - After transcribing
+
+  /// Off by default, because it needs the Accessibility permission.
+  func getInsertAtCursor() -> Bool { defaults.bool(forKey: insertKey) }
+  func saveInsertAtCursor(_ isOn: Bool) { defaults.set(isOn, forKey: insertKey) }
+
+  func getSoundFeedback() -> Bool { defaults.object(forKey: soundKey) as? Bool ?? true }
+  func saveSoundFeedback(_ isOn: Bool) { defaults.set(isOn, forKey: soundKey) }
+
+  // MARK: - First launch
+
+  func hasFinishedOnboarding() -> Bool { defaults.bool(forKey: onboardedKey) }
+  func markOnboardingFinished() { defaults.set(true, forKey: onboardedKey) }
 
   // MARK: - Recording animation style
 
@@ -198,6 +215,18 @@ final class SettingsManager {
       let behavior = HotkeyBehavior(rawValue: raw)
     else { return .auto }
     return behavior
+  }
+
+  /// Returns ⇧⌘R by default, and whenever the stored one can't be used.
+  func getShortcut() -> Shortcut {
+    guard let data = defaults.data(forKey: shortcutKey),
+      let shortcut = try? JSONDecoder().decode(Shortcut.self, from: data), shortcut.isUsable
+    else { return .standard }
+    return shortcut
+  }
+
+  func saveShortcut(_ shortcut: Shortcut) {
+    if let data = try? JSONEncoder().encode(shortcut) { defaults.set(data, forKey: shortcutKey) }
   }
 
   // MARK: - Recording indicator size

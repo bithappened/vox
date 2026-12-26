@@ -1,12 +1,12 @@
 # vox — Vision
 
-*Written 2026-07-06. This is the durable product direction; the sequenced execution plan is `docs/ROADMAP.md`.*
+*Written 2026-07-06, before most of it was built. This is the durable product direction. What exists today is in `README.md`, and what is done and what is next in `docs/ROADMAP.md`.*
 
 ## Thesis
 
 **vox is the voice layer for your Mac — with a soul.**
 
-Every competitor in this space (superwhisper, Wispr Flow, MacWhisper, VoiceInk) is a gray utility: hotkey, waveform, text. vox has *characters* — a robot with real rim lighting and a bioluminescent organism that grows across the screen. Nobody else has personality, and personality is the moat. The strategy is therefore two-track:
+Every competitor in this space (superwhisper, Wispr Flow, MacWhisper, VoiceInk) is a gray utility: hotkey, waveform, text. vox has *characters*: a robot, a shih tzu made of a hundred thousand hairs, a black hole that eats your words. Nobody else has personality, and personality is the moat. The strategy is therefore two-track:
 
 1. **Match the table-stakes dictation mechanics** so vox can be someone's daily driver (hold-to-talk, insert at cursor, AI cleanup, reliability).
 2. **Lean hard into personality** so vox is the one people screenshot, gift, and remember (Rover as a companion, Foxfire as an environment, and the two unified into one scene).

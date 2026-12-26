@@ -1,4 +1,4 @@
-.PHONY: build run rerun clean format format-check lint check test build-app install uninstall dev all help
+.PHONY: build run rerun clean format format-check lint check test icon build-app install uninstall dev all help
 
 help:
 	@echo "vox - macOS Menu Bar Transcription App"
@@ -9,7 +9,8 @@ help:
 	@echo "  make rerun        - Kill any running vox, then build and run"
 	@echo "  make dev          - Build and run with verbose output"
 	@echo "  make test         - Run unit tests"
-	@echo "  make build-app    - Build vox.app bundle"
+	@echo "  make icon         - Redraw the app icon from the Black Hole shader"
+	@echo "  make build-app    - Build and sign vox.app"
 	@echo "  make install      - Build and install to ~/Applications"
 	@echo "  make uninstall    - Remove vox.app from Applications"
 	@echo "  make clean        - Clean build artifacts"
@@ -33,20 +34,29 @@ rerun: build
 	@echo "Running vox..."
 	@./.build/debug/vox
 
+icon:
+	@rm -rf .build/AppIcon.iconset
+	@VOX_ICON_DIR=.build/AppIcon.iconset swift test --filter IconTests
+	@iconutil -c icns .build/AppIcon.iconset -o resources/AppIcon.icns
+	@echo "✅ resources/AppIcon.icns"
+
 build-app:
 	@./scripts/build-app.sh
 
+# The running vox has to quit before its bundle is replaced. It gets up to 5 seconds,
+# because it first saves a recording in progress.
 install: build-app
 	@echo "Installing vox.app to ~/Applications..."
 	@mkdir -p ~/Applications
+	@pkill -x vox 2>/dev/null || true
+	@for i in $$(seq 50); do pgrep -x vox >/dev/null || break; sleep 0.1; done
+	@if pgrep -x vox >/dev/null; then echo "vox is still running. Quit it and try again."; exit 1; fi
 	@rm -rf ~/Applications/vox.app
-	@cp -r vox.app ~/Applications/
-	@echo "✅ vox installed to ~/Applications/vox.app"
-	@echo ""
-	@echo "Launch vox from:"
-	@echo "  • Spotlight (Cmd+Space, type 'vox')"
-	@echo "  • Launchpad"
-	@echo "  • Finder → Applications"
+	@ditto vox.app ~/Applications/vox.app
+	@# macOS can refuse to open an app whose old copy quit a moment ago.
+	@for i in 1 2 3 4 5; do open ~/Applications/vox.app && break; sleep 1; done; \
+	  sleep 1; pgrep -x vox >/dev/null || { echo "vox is installed but didn't start. Open it from ~/Applications."; exit 1; }
+	@echo "✅ vox is installed in ~/Applications and running"
 
 uninstall:
 	@echo "Uninstalling vox..."
