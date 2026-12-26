@@ -43,7 +43,10 @@ final class MemoryTests: XCTestCase {
         if style.isAmbient { Self.play(on: light) } else { Self.play(on: figure) }
       }
       if (index + 1).isMultiple(of: part) {
-        wait(0.6)
+        // The panel is hidden before SwiftUI releases the Metal view. At 0.6 s
+        // the last frame can still account for 20 MB of temporary allocations.
+        waitUntil("indicator to finish closing") { figure.viewModel.state == .hidden }
+        autoreleasepool { wait(0.8) }
         heap.append(Self.heapInUse())
         total.append(Self.memoryInUse())
       }
